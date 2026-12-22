@@ -8,9 +8,21 @@
 
   // Всё, что уходит со страницы, сначала обезличивается здесь
   const M = globalThis.__tcMask;
-  let cfg = globalThis.__tcConfig || {};
+  let shared = globalThis.__tcConfig || {}; // настройки и слова, известные по всем вкладкам
+  let cfg = shared;
+  // Слова, которые скрываем только в этом документе: то, что печатают прямо сейчас, и введённые секреты.
+  // Секреты дальше этого места не уходят.
+  const local = new Map();
+  function refresh() {
+    cfg = local.size ? { ...shared, known: [...(shared.known || []), ...[...local.values()].flat()] } : shared;
+  }
+  function hideHere(key, words) {
+    if (words.length) local.set(key, words); else if (!local.delete(key)) return;
+    refresh();
+  }
   const clean = (s) => M.scan(s, cfg).text;
   const isPersonal = (s) => !!s && M.scan(s, cfg).hit;
+  const isPersonalId = (s) => !!s && M.slug(s, cfg);
 
   const DOC_ID = Math.random().toString(36).slice(2);
   const TEST_ID_ATTRS = ['data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-cy', 'data-autotest'];
@@ -139,15 +151,15 @@
   function anchorSelector(root, el) {
     for (const a of TEST_ID_ATTRS) {
       const v = el.getAttribute(a);
-      if (v && !isPersonal(v) && isUnique(root, `[${a}=${attr(v)}]`)) return `[${a}=${attr(v)}]`;
+      if (v && !isPersonalId(v) && isUnique(root, `[${a}=${attr(v)}]`)) return `[${a}=${attr(v)}]`;
     }
-    if (isStableId(el.id) && !isPersonal(el.id) && isUnique(root, `#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+    if (isStableId(el.id) && !isPersonalId(el.id) && isUnique(root, `#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
     const name = el.getAttribute('name');
-    if (name && !isPersonal(name)) {
+    if (name && !isPersonalId(name)) {
       const s = `${el.localName}[name=${attr(name)}]`;
       if (isUnique(root, s)) return s;
       const withValue = `${s}[value=${attr(el.getAttribute('value') || '')}]`;
-      if (isToggle(el) && !isPersonal(el.getAttribute('value')) && isUnique(root, withValue)) return withValue;
+      if (isToggle(el) && !isPersonalId(el.getAttribute('value')) && isUnique(root, withValue)) return withValue;
     }
     return '';
   }
@@ -227,7 +239,7 @@
     if (isToggle(el) && !isShown(el) && el.labels?.[0]) return { by: 'css', value: cssOf(el.labels[0]) };
     for (const a of TEST_ID_ATTRS) {
       const v = el.getAttribute(a);
-      if (v && !isPersonal(v) && isUnique(root, `[${a}=${attr(v)}]`)) return { by: 'testid', attr: a, value: v };
+      if (v && !isPersonalId(v) && isUnique(root, `[${a}=${attr(v)}]`)) return { by: 'testid', attr: a, value: v };
     }
     const kind = kindOf(el);
     const css = { by: 'css', value: cssOf(el) };
@@ -310,8 +322,22 @@
       attrs: [el.getAttribute('name'), el.id],
       labels: [ariaName(el), ...[...(el.labels || [])].map((l) => textOf(l, true)), el.getAttribute('placeholder'), el.getAttribute('title')],
     }, cfg);
-    if (kind === 'secret') secretFields.add(el);
+    if (kind === 'secret' || isMasked(el)) { secretFields.add(el); return 'secret'; }
     return kind;
+  }
+
+  // Код из СМС по одной цифре в поле и поля, где символы скрыты стилем
+  function isMasked(el) {
+    if (el.localName !== 'input') return false;
+    if (!['none', '', undefined].includes(getComputedStyle(el).webkitTextSecurity)) return true;
+    return !!codeBox(el);
+  }
+
+  function codeBox(el) {
+    if (el.maxLength !== 1) return null;
+    let box = el.parentElement;
+    for (let i = 0; box && i < 4; i++, box = box.parentElement) if (box.querySelectorAll('input[maxlength="1"]').length >= 4) return box;
+    return null;
   }
 
   function typed(el, raw) {
@@ -348,12 +374,59 @@
 
   // Введённые имя, логин или адрес запоминаем до закрытия браузера, чтобы скрыть их и в тексте следующих страниц
   function remember(el) {
-    const kind = dataKind(el);
-    if (!kind || kind === 'secret') return;
-    const words = M.toKnown(el.value || '', kind);
+    const kind = dataKind(el) || (cfg.strict ? 'text' : null);
+    if (kind === 'secret') return;
+    hideHere(el, []);
+    const words = kind ? M.toKnown(valueOf(el), kind) : [];
+    if (words.length || keys.has(el)) send({ type: 'known', words, key: keyOf(el) });
     if (!words.length) return;
-    cfg = { ...cfg, known: [...(cfg.known || []), ...words] };
+    shared = { ...shared, known: [...(shared.known || []), ...words] };
+    refresh();
+  }
+
+  const valueOf = (el) => (el.isContentEditable ? el.innerText.trim() : el.value || '');
+  const keys = new WeakMap();
+  const keyOf = (el) => { if (!keys.has(el)) keys.set(el, `${DOC_ID}-${Math.random()}`); return keys.get(el); };
+
+  // Страница может повторять ввод на лету: «Привет, Ага…». Скрываем его, не дожидаясь конца ввода.
+  function hideWhileTyping(el) {
+    const kind = dataKind(el) || (cfg.strict ? 'text' : null);
+    const value = valueOf(el);
+    lastPersonal = kind && kind !== 'secret' ? kind : null;
+    // В обычном поле номер или почта узнаются только целиком, поэтому до конца ввода прячем всё похожее
+    const words = kind ? M.toKnown(value, kind === 'secret' ? 'token' : kind)
+      : value.length < 200 && (value.replace(/\D/g, '').length >= 4 || value.includes('@')) ? [{ value: value.trim(), kind: 'text' }] : [];
+    hideHere(el, words);
+    // Код из отдельных цифр страница может показать целиком
+    const box = codeBox(el);
+    if (box) hideHere(box, M.toKnown([...box.querySelectorAll('input[maxlength="1"]')].map((n) => n.value).join(''), 'token'));
+    if (kind !== 'secret') send({ type: 'typing', words, key: keyOf(el) });
+  }
+
+  // Подсказка с адресом или ФИО под личным полем: её текст такой же личный, как и само поле
+  let lastPersonal = null;
+  function hideSuggestion(el) {
+    const kind = lastPersonal;
+    lastPersonal = null;
+    if (!kind || !closestAcross(el, '[role="option"],[role="listbox"],[class*="suggest" i],[class*="autocomplete" i],[class*="typeahead" i],[class*="dropdown" i]')) return;
+    const item = closestAcross(el, '[role="option"],li') || el;
+    const words = [...new Set([el, item].map((n) => squash(textOf(n))))].flatMap((t) => M.toKnown(t, kind));
+    if (!words.length) return;
+    shared = { ...shared, known: [...(shared.known || []), ...words] };
+    refresh();
     send({ type: 'known', words });
+  }
+
+  // Поля, заполненные самой страницей: в профиле уже стоят имя и телефон, и они же встретятся в тексте
+  const harvested = new WeakMap();
+  function harvest() {
+    for (const el of [...document.querySelectorAll('input,textarea')].slice(0, 300)) {
+      if (!isTextField(el) || el.type === 'hidden' || !el.value || el === document.activeElement || harvested.get(el) === el.value) continue;
+      harvested.set(el, el.value);
+      const kind = dataKind(el);
+      if (kind === 'secret') hideHere(el, M.toKnown(el.value, 'token'));
+      else if (kind) remember(el);
+    }
   }
 
   // Экранная клавиатура для пин-кода: по нажатым цифрам восстанавливается код
@@ -381,8 +454,12 @@
   }
 
   function describe(el) {
+    // В ячейке таблицы любые два слова с заглавной буквы могут быть именем
+    const inCell = !!el.closest('td,[role="cell"],[role="gridcell"]') && !isTextField(el);
+    const shown = displayName(el);
+    const name = cut(inCell ? M.row(shown, cfg) : clean(shown), 80);
+    if (inCell && name !== cut(shown, 80)) hideHere(el, [{ value: shown, kind: 'person' }]); // и из локаторов
     const locator = locatorOf(el);
-    const name = cut(clean(displayName(el)), 80);
     const field = el.getAttribute('name') || el.id || '';
     const context = ['css', 'text'].includes(locator.by) && !isTextField(el) ? contextOf(el, name) : '';
     const hosts = shadowHosts(el);
@@ -393,7 +470,7 @@
       context,
       xpath: xpathOf(el, context),
       shadow: hosts.length ? { hosts, css: localCss(el) } : null,
-      field: isPersonal(field) ? '' : field,
+      field: isPersonalId(field) ? '' : field,
       locator,
       css: cssOf(el),
       frame: framePath(),
@@ -471,12 +548,22 @@
     return el;
   }
 
+  // Ввод закончен: шаг можно записать на диск, а слова запомнить для следующих страниц
+  function typedDone(el) {
+    if (!keys.has(el)) return;
+    remember(el);
+    outbox.push({ ready: true, message: { type: 'typed' } });
+    flush();
+  }
+
   function editableRoot(el) {
     while (el.parentElement?.isContentEditable) el = el.parentElement;
     return el;
   }
 
   let enter = { at: 0, el: null };
+  let pin = '';
+  let pinAt = 0;
 
   function modifiers(e) {
     return [e.ctrlKey && 'Control', e.metaKey && 'Meta', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
@@ -489,7 +576,13 @@
       if (!el) return;
       // Enter в поле формы порождает клик по кнопке submit. Это не действие пользователя.
       if (e.detail === 0 && Date.now() - enter.at < 100 && el !== enter.el) return;
-      if (isPinKey(el)) return step('pin', null);
+      if (isPinKey(el)) {
+        pin = (Date.now() - pinAt < 30000 ? pin : '') + squash(el.textContent || el.value || el.getAttribute('aria-label'));
+        pinAt = Date.now();
+        hideHere('pin', M.toKnown(pin, 'token'));
+        return step('pin', null);
+      }
+      hideSuggestion(el);
       step('click', el, { modifiers: modifiers(e) });
     },
     dblclick(e) {
@@ -508,7 +601,14 @@
       if (!el) return;
       if (el.isContentEditable) el = editableRoot(el);
       if (!isTextField(el)) return;
-      step('fill', el, typed(el, el.isContentEditable ? el.innerText.trim() : el.value));
+      hideHere(el, []); // своё же значение поле скрывать не должно
+      const value = typed(el, valueOf(el));
+      hideWhileTyping(el);
+      step('fill', el, { ...value, draft: true });
+    },
+    focusout(e) {
+      const el = origin(e);
+      if (e.isTrusted && el && isTextField(el)) typedDone(el.isContentEditable ? editableRoot(el) : el);
     },
     change(e) {
       if (!e.isTrusted) return;
@@ -517,7 +617,7 @@
       if (isToggle(el)) step(el.checked ? 'check' : 'uncheck', el);
       else if (el.localName === 'select') step('select', el, chosen(el));
       else if (inputType(el) === 'file') step('upload', el, { values: fileNames(el) });
-      else if (isTextField(el)) remember(el);
+      else if (isTextField(el)) typedDone(el);
     },
     keydown(e) {
       if (picking || !e.isTrusted || e.isComposing) return;
@@ -579,6 +679,7 @@
     const found = [...pending];
     pending.clear();
     if (Date.now() - lastActionAt > 15000) return;
+    harvest();
     const checks = [];
     for (const el of found) {
       if (!el.isConnected || !isShown(el)) { reported.delete(el); continue; }
@@ -723,6 +824,7 @@
       clearTimeout(late);
       let areas = null;
       try {
+        harvest();
         if (active && !picking) areas = globalThis.__tcRedact(cfg, lastTarget);
       } catch { /* без скриншота лучше, чем с незакрашенными данными */ }
       reply(areas);
@@ -731,8 +833,9 @@
 
   // ---------- Включение и выключение ----------
 
-  function start(config = cfg) {
-    cfg = config;
+  function start(config = shared) {
+    shared = config;
+    refresh();
     if (active) return;
     active = true;
     lastActionAt = Date.now();
@@ -741,7 +844,7 @@
       subtree: true, childList: true, characterData: true,
       attributes: true, attributeFilter: ['open', 'hidden', 'class', 'style', 'aria-hidden'],
     });
-    const scan = () => document.documentElement && queueLive(document.documentElement);
+    const scan = () => { if (document.documentElement) { harvest(); queueLive(document.documentElement); } };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan, { once: true });
     else scan();
     reportTiming();
@@ -760,7 +863,7 @@
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (m.type === 'redact') { answerRedact(reply); return true; }
     if (m.type === 'stop') stop();
-    if (m.type === 'config') cfg = m.config;
+    if (m.type === 'config') { shared = m.config; refresh(); }
     if (m.type === 'pick') pick(m.on);
   });
 

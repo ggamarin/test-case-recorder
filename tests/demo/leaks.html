@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Profile</title>
+<style>.avatar{display:inline-block;width:40px;height:40px;background-image:linear-gradient(red,red)} .initials{display:inline-block;width:32px;height:32px}
+[data-owner]::before{content:attr(data-owner)} .dots{-webkit-text-security:disc}</style></head><body>
+<h1>Profile</h1>
+<p><label>First name <input name="fn"></label> <span id="live" role="status"></span></p>
+<p><label>Last name <input name="ln"></label> <label>Card holder <input name="ch"></label></p>
+<p><label>Phone <input name="ph" value="+359 888 765 432"></label> <label>Date of birth <input type="date" name="bd"></label></p>
+<p><label>Search <input name="q"></label> <div id="echo" role="status"></div></p>
+<p><label>Address <input name="ad" autocomplete="off"></label></p><ul id="sug" class="suggest-list" role="listbox"></ul>
+<p id="otp"></p><p id="pad">PIN </p><p><input class="dots" name="x7" aria-label="Memo"></p>
+<p><label>Password <input type="password" name="pw"></label></p>
+<button id="go">Continue</button> <div id="msg" role="alert"></div>
+<table><tr><td>Priya Sharma</td><td><button data-testid="delete-priya-sharma-79261234567">Delete</button></td></tr>
+<tr><td>Wei Zhang</td><td><button data-testid="delete-wei">Delete</button></td></tr></table>
+<a id="next" href="leaks.html?user=Zebulon+Quirke#done">Next</a>
+<p id="phone2">Call 0888765432</p><p id="born"></p><p id="cyr"></p>
+<span class="avatar" id="av"></span><span class="initials user-avatar" id="ini">ZQ</span><div id="css" data-owner="Tamara Lvova"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+$('[name=fn]').oninput = (e) => { $('#live').textContent = `Hey you, ${e.target.value}`; };
+$('[name=q]').oninput = (e) => { $('#echo').textContent = `Searching ${e.target.value}`; };
+$('[name=ad]').oninput = () => { $('#sug').innerHTML = '<li role="option"><b>Birkenweg</b> 17, Quedlinburg</li>'; };
+$('#sug').onclick = () => { $('[name=ad]').value = 'Birkenweg 17, Quedlinburg'; $('#sug').innerHTML = ''; $('#msg').textContent = 'Delivery to Birkenweg 17, Quedlinburg'; };
+for (let i = 0; i < 6; i++) { const n = document.createElement('input'); n.maxLength = 1; n.size = 1; n.oninput = () => n.nextSibling?.focus?.(); $('#otp').append(n); }
+let pin = ''; for (let i = 0; i < 10; i++) { const b = document.createElement('button'); b.textContent = i; b.onclick = () => { pin += i; }; $('#pad').append(b); }
+$('#go').onclick = () => { const v = (n) => $(`[name=${n}]`).value; const otp = [...$('#otp').children].map((n) => n.value).join('');
+  $('#msg').textContent = `${v('fn')} ${v('ln')}: wrong secret ${v('pw')} and ${otp} or ${pin}`; $('#born').textContent = 'Since 15 March 1985'; $('#cyr').textContent = 'Уважаемый Зебулон Куирке'; document.title = `${v('ln')} — profile`; };
+document.querySelectorAll('td button').forEach((b) => b.onclick = () => b.closest('tr').remove());
+</script></body></html>

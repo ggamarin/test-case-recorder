@@ -3,7 +3,7 @@
 (() => {
   const M = globalThis.__tcMask;
   const MAX_NODES = 40000;
-  const PERSON_IMAGE = /avatar|photo|userpic|passport|scan|selfie|фото|аватар|паспорт|скан/i;
+  const PERSON_IMAGE = /avatar|photo|userpic|passport|scan|selfie|signature|qr-?code|\bqr\b|barcode|фото|аватар|паспорт|скан|подпись|штрих/i;
   const PERSON_TEXT = ['username', 'user-name', 'user_name', 'userName', 'profile-name', 'account-name']
     .map((n) => `[class*="${n}" i],[id*="${n}" i],[data-testid*="${n}" i]`).join(',');
   const DATA_CELL = 'td,dd,li,option,[role="cell"],[role="gridcell"],[role="option"],[role="listitem"]';
@@ -81,14 +81,29 @@
 
       const labelled = (el, attrs, labels) => M.fieldKind({ type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '', attrs, labels }, cfg);
 
+      const hits = (s) => !!s && s.length < 500 && rangesOf(s, cfg, false).length > 0;
+      const nameOf = (el) => `${el.getAttribute('class') || ''} ${el.id} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('data-testid') || ''}`;
+
       function element(el) {
         const tag = el.localName;
+        // Аватар бывает фоном блока, svg или кружком с инициалами
+        if (!['img', 'input', 'textarea', 'select', 'body', 'html'].includes(tag) && PERSON_IMAGE.test(nameOf(el))) {
+          const r = el.getBoundingClientRect();
+          const drawn = tag === 'svg' || view.getComputedStyle(el).backgroundImage !== 'none';
+          if (drawn ? r.width < 600 : r.width <= 160 && r.height <= 160 && el.textContent.trim().length <= 3) cover(el, 0);
+        } else if (el.style?.backgroundImage && (cfg.strict || PERSON_IMAGE.test(el.style.backgroundImage))) cover(el, 0);
+        // Текст из атрибута, который показывает CSS: content: attr(data-name)
+        for (const a of el.attributes) {
+          if (!a.name.startsWith('data-') || !hits(a.value)) continue;
+          if (['::before', '::after'].some((p) => view.getComputedStyle(el, p).content.includes(a.value))) { cover(el); break; }
+        }
         if (tag === 'input' || tag === 'textarea') {
           if (['button', 'submit', 'reset'].includes(el.type)) { if (M.scan(el.value, cfg).hit) cover(el); }
-          else if (!NOT_TYPED.includes(el.type) && el.value) cover(el, -1);
+          // У автозаполнения браузера value может быть ещё пустым, хотя на экране текст уже есть
+          else if (!NOT_TYPED.includes(el.type) && (el.value || el.matches(':autofill') || hits(el.placeholder))) cover(el, -1);
         } else if (tag === 'select') {
-          const label = [...el.selectedOptions].map((o) => o.label).join(' ');
-          if (cfg.strict || M.scan(label, cfg).hit || labelled(el, [el.name, el.id], [...(el.labels || [])].map((l) => l.textContent.slice(0, 100)))) cover(el, -1);
+          const label = [...(el.size > 1 || el.multiple ? el.options : el.selectedOptions)].map((o) => o.label).join('\n');
+          if (cfg.strict || M.ranges(label, cfg).length || labelled(el, [el.name, el.id], [...(el.labels || [])].map((l) => l.textContent.slice(0, 100)))) cover(el, -1);
         } else if (el.isContentEditable && !el.parentElement?.isContentEditable) {
           if (el.textContent.trim()) cover(el, -1);
         } else if (['canvas', 'video', 'object', 'embed'].includes(tag)) {

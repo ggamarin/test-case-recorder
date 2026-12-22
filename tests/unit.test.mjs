@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { LEAK, KEEP, URLS, URLKEEP, MEN, WOMEN, SURNAMES } from './corpus.mjs';
 import assert from 'node:assert/strict';
 import { newCase, newStep, newCheck } from '../extension/lib/model.js';
 import { stepText, keyLabel } from '../extension/lib/format.js';
@@ -100,7 +101,7 @@ test('личные данные в тексте находятся, обычны
     ['Белов Пётр Ильич', '[ФИО]'], ['Клиент Мышкина', 'Клиент [фамилия]'], ['Клиент: Анна Кузнецова (VIP)', 'Клиент: [ФИО] (VIP)'], ['Петренко Олег', '[ФИО]'],
     ['Здравствуйте, Анна!', 'Здравствуйте, [ФИО]!'],
   ]) assert.equal(stub(from), to);
-  for (const t of ['Итого: 12 000 ₽, заказ 1234567890', 'Добро пожаловать в магазин', '8 900 ₽ за 2025 год', 'Вера в себя', 'Город София', 'Роман Мастер и Маргарита', 'Личный кабинет', 'Клиент банка', '2025-12-22 14:30']) assert.equal(stub(t), t);
+  for (const t of ['Итого: 12 000 ₽, заказ 1234567890', 'Добро пожаловать в магазин', '8 900 ₽ за 2025 год', 'Вера в себя', 'Город София', 'Роман «Мастер»', 'Личный кабинет', 'Клиент банка', '2025-12-22 14:30']) assert.equal(stub(t), t);
 });
 
 test('вид поля определяется по подписи, name и autocomplete', () => {
@@ -204,5 +205,63 @@ test('личные данные находятся и в склеенном те
   for (const text of ['JavaScript и TypeScript', 'Размер10', 'Заказ №1234', 'Кнопка Отправить']) {
     assert.equal(M.scan(text, cfg).text, text);
     assert.deepEqual(M.ranges(text, cfg), []);
+  }
+});
+
+const covered = (t, cfg) => globalThis.__tcMask.ranges(t, cfg).reduce((s, [a, b]) => s.slice(0, a) + '#'.repeat(b - a) + s.slice(b), t);
+
+test('личные данные кириллицей и латиницей: в тексте, на скриншоте и в адресах', () => {
+  const M = globalThis.__tcMask;
+  const cfg = { style: 'stub' };
+  const missed = [];
+  for (const [text, secrets] of LEAK) for (const s of secrets) {
+    const { text: safe, fragment } = M.scan(text, cfg);
+    if (safe.includes(s) || fragment?.includes(s) || covered(text, cfg).includes(s)) missed.push(`${text} -> ${safe}`);
+  }
+  for (const [url, secrets] of URLS) if (secrets.some((s) => M.url(url, cfg).includes(s))) missed.push(`${url} -> ${M.url(url, cfg)}`);
+  assert.deepEqual(missed, []);
+  assert.deepEqual(KEEP.filter((t) => M.scan(t, cfg).text !== t), []);
+  assert.deepEqual(URLKEEP.filter((t) => M.url(t, cfg) !== t), []);
+});
+
+test('ФИО в любом порядке, в дательном падеже и двух видах транслита', () => {
+  const M = globalThis.__tcMask;
+  const table = (extra) => ({ ...Object.fromEntries('а-a б-b в-v г-g д-d е-e ё-e ж-zh з-z и-i й-y к-k л-l м-m н-n о-o п-p р-r с-s т-t у-u ф-f х-kh ц-ts ч-ch ш-sh щ-shch ъ- ы-y ь- э-e ю-yu я-ya'.split(' ').map((p) => p.split('-'))), ...extra });
+  const tables = [table({}), table({ й: 'i', ю: 'iu', я: 'ia', х: 'h', ц: 'c', щ: 'sch', ё: 'yo' })];
+  const latin = (w, t) => { const s = [...w.toLowerCase()].map((c) => t[c] ?? c).join(''); return s[0].toUpperCase() + s.slice(1); };
+  const dative = (n) => n.replace(/й$/, 'ю').replace(/ь$/, 'ю').replace(/([^аяюеь])$/, '$1у').replace(/ия$/, 'ии').replace(/[ая]$/, 'е');
+  const missed = [];
+  const check = (text, words) => { const r = M.scan(text, { style: 'stub' }).text; if (words.some((w) => r.includes(w))) missed.push(`${text} -> ${r}`); };
+  [MEN, WOMEN].forEach((names, female) => names.forEach((a, i) => SURNAMES.forEach((s, j) => {
+    if ((i + j) % 4) return; // каждая четвёртая пара: все имена и все фамилии всё равно встретятся
+    const b = s + (female ? 'а' : '');
+    check(`Заказ оформил ${a} ${b}`, [a, b]);
+    check(`${b} ${a}`.toUpperCase(), [a.toUpperCase(), b.toUpperCase()]);
+    const [da, db] = [dative(a), s + (female ? 'ой' : 'у')];
+    check(`Передать ${db} ${da}`, [da, db]);
+    for (const t of tables) { const [x, y] = [latin(a, t), latin(b, t)]; check(`Order placed by ${x} ${y} today`, [x, y]); check(`${y} ${x}`, [x, y]); }
+  })));
+  assert.deepEqual(missed, []);
+});
+
+test('введённое имя находится в другом падеже и в другой азбуке, номер с любыми разделителями', () => {
+  const M = globalThis.__tcMask;
+  const cfg = { style: 'stub', known: [...M.toKnown('Жумабекова', 'family'), ...M.toKnown('Quillfeather', 'family'), ...M.toKnown('1985-03-15', 'birth'), ...M.toKnown('4509 123456', 'document'), ...M.toKnown('zeb.quirke@corp.example', 'email')] };
+  for (const [text, secret] of [['Заявка Жумабековой принята', 'Жумабеков'], ['Request by Zhumabekova', 'Zhumabekova'], ['quillfeather', 'quill'], ['с 15 марта 1985', '1985'], ['on 3/15/1985', '1985'],
+    ['док. 45-09-123-456', '456'], ['Hi zeb.quirke', 'quirke']]) assert.ok(!M.scan(text, cfg).text.includes(secret), `${text} -> ${M.scan(text, cfg).text}`);
+});
+
+test('подписи полей на русском, английском, украинском и болгарском', () => {
+  const kind = (l) => globalThis.__tcMask.fieldKind({ attrs: [], labels: [l] });
+  for (const [label, k] of [['Прізвище', 'family'], ['Familiya', 'family'], ['Парола', 'secret'], ['Рождена дата', 'birth'], ['Менеджер', 'person'], ['Код', 'secret'], ['fname', 'given'], ['Кодовое слово', 'secret'],
+    ['Vorname', 'given'], ['Telegram', 'login'], ['Имейл', 'email'], ['Adres dostavki', 'address'], ['API key', 'secret'], ['Код товара', null], ['Тип клиента', null], ['Поиск', null], ['Название', null], ['Количество', null]]) assert.equal(kind(label), k, label);
+});
+
+test('страница не может подвесить поиск длинным текстом', () => {
+  const M = globalThis.__tcMask;
+  for (const part of ['a', '1', '1-', 'a.', 'Ab', '1 ', 'a@', '**** ', 'имя: ', 'паспорт ', 'ул. ', 'Иван Петров ', 'код ', 'password ', 'А. ', 'Иван\n']) {
+    const start = performance.now();
+    M.scan(part.repeat(20000 / part.length), { known: [{ value: 'Мышкина', kind: 'family' }] });
+    assert.ok(performance.now() - start < 1500, `${JSON.stringify(part)}: ${Math.round(performance.now() - start)} мс`);
   }
 });

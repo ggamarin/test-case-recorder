@@ -41,6 +41,7 @@ function autoStepText(s) {
     case 'dblclick': return `Дважды кликнуть по элементу ${name}`;
     case 'rightclick': return `Кликнуть правой кнопкой мыши по элементу ${name}`;
     case 'fill':
+      if (s.draft && !s.value && !s.secret) return `Ввод в поле ${name}…`;
       if (s.secret) return `Ввести значение в поле ${name} (в записи скрыто)`;
       return s.value ? `Ввести ${q(s.value)} в поле ${name}` : `Очистить поле ${name}`;
     case 'press': {

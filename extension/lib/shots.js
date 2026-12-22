@@ -35,7 +35,8 @@ export async function capture(tabId, stillNeeded) {
 }
 
 async function paint(image, { size, rects, mark }) {
-  const bitmap = await createImageBitmap(await (await fetch(image)).blob());
+  const bytes = Uint8Array.from(atob(image.slice(image.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
   const width = Math.min(bitmap.width, MAX_WIDTH);
   const scale = width / size[0];
   const height = Math.round(bitmap.height * (width / bitmap.width));

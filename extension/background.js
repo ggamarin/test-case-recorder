@@ -11,6 +11,9 @@ import { deleteShots, putShot, shotKeys } from './lib/db.js';
 
 const M = globalThis.__tcMask;
 
+// Скрипты на страницах не должны видеть сохранённые тест-кейсы, даже если страницу взломали
+chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch(() => {});
+
 const IDLE = { status: 'idle', caseId: null, tabs: [], picking: false };
 const CONTINUE_MS = 2000; // навигация сразу после действия считается его следствием
 const EFFECT_MS = 30000;
@@ -36,11 +39,27 @@ async function load() {
   rec = s.rec || { ...IDLE };
   const key = `case:${s.currentId}`;
   current = (await chrome.storage.local.get(key))[key] || newCase();
+  const { draft } = await chrome.storage.session.get('draft');
+  const step = draft && current.steps.find((x) => x.id === draft.id && x.draft);
+  if (step) step.value = draft.value;
 }
 
+// Недописанный номер карты или почта ещё не похожи на личные данные, а журнал хранилища помнит и старые значения.
+// Поэтому до конца ввода значение живёт только в памяти браузера.
 async function save() {
   current.updatedAt = Date.now();
-  await chrome.storage.local.set({ rec, currentId: current.id, [`case:${current.id}`]: current });
+  const step = current.steps.find((s) => s.draft);
+  await chrome.storage.session.set({ draft: step ? { id: step.id, value: step.value } : null });
+  const stored = step ? { ...current, steps: current.steps.map((s) => (s === step ? { ...s, value: '' } : s)) } : current;
+  await chrome.storage.local.set({ rec, currentId: current.id, [`case:${current.id}`]: stored });
+}
+
+function finishTyping() {
+  for (const s of current.steps) {
+    if (!s.draft) continue;
+    delete s.draft;
+    if (!s.mask && !s.secret) s.value = M.scan(s.value, config).text;
+  }
 }
 
 function badge() {
@@ -50,6 +69,8 @@ function badge() {
 }
 
 const cleanUrl = (url) => M.url(url, config);
+const typing = new Map(); // что печатают прямо сейчас, до конца ввода
+const cleanTitle = (t) => M.scan(t, typing.size ? { ...config, known: [...config.known, ...[...typing.values()].flat()] } : config).text;
 const isWeb = (url) => /^(https?|file):/.test(url || '');
 const tabNo = (tabId) => rec.tabs.indexOf(tabId) + 1;
 const lastStep = () => current.steps.at(-1);
@@ -104,6 +125,8 @@ async function startRecording(append = false) {
 async function stopRecording() {
   if (rec.status === 'idle') return;
   await tell({ type: 'stop' });
+  finishTyping();
+  typing.clear();
   rec = { ...IDLE };
   badge();
   await save();
@@ -113,6 +136,7 @@ async function stopRecording() {
 async function pauseRecording() {
   if (rec.status !== 'recording') return;
   await setPicking(false);
+  finishTyping();
   rec.status = 'paused';
   badge();
   await save();
@@ -165,7 +189,7 @@ function openPage(tabId, url, title, action = 'goto') {
 // fresh: страница загружена с сервера, а не сменила адрес внутри SPA
 function pageOpened(tabId, url, title = '', fresh = false) {
   current.lastUrl = url;
-  title = M.scan(title, config).text;
+  title = cleanTitle(title);
   const step = lastStep();
   if (!step || Date.now() - step.at > EFFECT_MS) return;
   const tab = tabNo(tabId);
@@ -178,6 +202,7 @@ function pageOpened(tabId, url, title = '', fresh = false) {
 
 function addStep(raw, tabId) {
   const step = newStep({ ...raw, tab: tabNo(tabId) });
+  if (step.action !== 'fill' || lastStep()?.key !== step.key) finishTyping();
   const isSame = (s) => s && !s.manual && s.key === step.key && s.tab === step.tab;
   // Клик в поле перед вводом отдельным шагом не нужен
   if (step.action === 'fill' && isSame(lastStep()) && lastStep().action === 'click' && !lastStep().text) current.steps.pop();
@@ -185,7 +210,7 @@ function addStep(raw, tabId) {
   const same = isSame(last);
 
   if (step.action === 'fill' && same && last.action === 'fill') {
-    Object.assign(last, { value: step.value, secret: step.secret, mask: step.mask, at: step.at });
+    Object.assign(last, { value: step.value, secret: step.secret, mask: step.mask, draft: step.draft, at: step.at });
     return;
   }
   if (step.action === 'pin' && same && last.action === 'pin') { last.at = step.at; return; }
@@ -288,7 +313,9 @@ async function addKnown(words) {
 
 function onPageMessage(m, tabId) {
   if (!recorded(tabId)) return;
-  if (m.type === 'known') return addKnown(m.words);
+  if (m.type === 'typing') { m.words.length ? typing.set(m.key, m.words) : typing.delete(m.key); return; }
+  if (m.type === 'known') { typing.delete(m.key); return m.words.length ? addKnown(m.words) : undefined; }
+  if (m.type === 'typed') { finishTyping(); return save(); }
   if (m.type === 'timing') { addTiming(m.timing, tabId); return save(); }
   if (m.type === 'step') { addStep(m.step, tabId); scheduleShot(tabId); }
   else if (m.type === 'checks') { addAutoChecks(m.checks, tabId); scheduleShot(tabId); }
@@ -355,7 +382,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     const check = current.steps.slice(-3).flatMap((s) => s.expected)
       .findLast((c) => c.kind === 'url' && c.auto && c.tab === tabNo(tabId) && c.url === url);
     // Пока страница грузится, вместо заголовка приходит её адрес
-    const title = M.scan(tab.title, config).text;
+    const title = cleanTitle(tab.title);
     if (!check || check.title === title || tab.url.includes(tab.title)) return;
     check.title = title;
     await save();
@@ -380,6 +407,7 @@ const commands = {
 
   async save({ format }) {
     const settings = await loadSettings();
+    finishTyping();
     if (Object.hasOwn(FORMATS, format)) saveNow(structuredClone(current), [format], settings);
   },
   showFile: ({ id }) => { chrome.downloads.show(id); },
@@ -434,7 +462,7 @@ const commands = {
     if (!step) return;
     if (size) step.shot = { ...size, at: Date.now() };
     else { delete step.shot; await deleteShots([id]); }
-    await chrome.storage.local.set({ [key]: c });
+    await (c === current ? save() : chrome.storage.local.set({ [key]: c }));
   },
   async insertStep({ index, step }) {
     current.steps.splice(index, 0, step || newStep({ action: 'manual', manual: true }));
@@ -494,7 +522,14 @@ chrome.action.onClicked.addListener(() => {
 });
 
 // После перезапуска браузера номера вкладок уже другие, запись продолжать нельзя
-const reset = () => run(async () => { rec = { ...IDLE }; badge(); await save(); });
+const reset = () => run(async () => {
+  rec = { ...IDLE };
+  // Браузер закрыли посреди ввода: значение было только в памяти
+  for (const s of current.steps) if (s.draft && !s.value) Object.assign(s, { value: M.render('text', config, s.target?.type), mask: 'text' });
+  finishTyping();
+  badge();
+  await save();
+});
 chrome.runtime.onStartup.addListener(reset);
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   reset();

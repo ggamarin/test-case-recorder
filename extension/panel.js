@@ -100,7 +100,7 @@ function updateStep(node, step, i) {
   showShot(shot, image, step);
   css.textContent = step.target?.css || '';
   css.hidden = !step.target || state.settings.purpose !== 'auto';
-  hide.hidden = step.action !== 'fill' || !!step.secret || !!step.mask || !step.value;
+  hide.hidden = step.action !== 'fill' || !!step.secret || !!step.mask || (!step.value && !step.draft);
   up.disabled = i === 0;
   down.disabled = i === state.current.steps.length - 1;
   reconcile(checks, step.expected, (c) => createCheck(step.id, c), (n, c) => setValue(n.area, checkText(c)));
