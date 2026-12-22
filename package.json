@@ -2,6 +2,7 @@
   "name": "test-case-recorder",
   "description": "Браузерное расширение: записывает действия и собирает из них тест-кейс и автотест без личных данных",
   "version": "1.2.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

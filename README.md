@@ -87,3 +87,7 @@ npm test
 ```
 
 `tests/e2e.mjs` записывает сценарий на демо-стенде, сверяет шаги и прогоняет полученный автотест на том же стенде. `tests/privacy.mjs` ищет утечки личных данных в хранилище и во всех форматах, проверяет настройки и сохранение. `npm run test:java` после этого прогоняет в Maven тесты Selenium и Selenide из той же записи. Для Firefox: `npm run build && FIREFOX=/путь/к/firefox node tests/firefox.mjs`.
+
+## Лицензия
+
+[MIT](LICENSE)
