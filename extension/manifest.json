@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "Рекордер тест-кейсов",
+  "description": "Записывает действия в браузере и собирает из них тест-кейс без личных данных. Сохраняет в TXT, RTF, Markdown, CSV, JSON и автотесты.",
+  "version": "1.2.0",
+  "minimum_chrome_version": "123",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting",
+    "tabs",
+    "webNavigation",
+    "sidePanel",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "action": {
+    "default_title": "Рекордер тест-кейсов"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "toggle-recording": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Начать или остановить запись"
+    },
+    "toggle-pause": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Поставить запись на паузу или продолжить"
+    },
+    "pick-check": {
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
+      "description": "Добавить проверку: указать элемент на странице"
+    }
+  },
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  }
+}

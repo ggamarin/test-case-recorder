@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Рекордер тест-кейсов</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <div class="cases">
+      <select id="cases" aria-label="Тест-кейс"></select>
+      <button id="newCase" type="button">Новый</button>
+      <button id="deleteCase" type="button">Удалить</button>
+    </div>
+    <div class="controls">
+      <button id="start" type="button" title="Alt+Shift+R"><i class="i-start"></i>Старт</button>
+      <button id="pause" type="button" title="Alt+Shift+P"><i class="i-pause"></i>Пауза</button>
+      <button id="stop" type="button" title="Alt+Shift+R"><i class="i-stop"></i>Стоп</button>
+    </div>
+    <p id="status" role="status"></p>
+    <button id="pick" type="button" hidden></button>
+    <p id="target"><span></span> <button id="settings" class="link" type="button">Настройки</button></p>
+  </header>
+
+  <main>
+    <section class="meta">
+      <label>Название
+        <input id="title" type="text" placeholder="Например: вход с верным паролем" autocomplete="off">
+      </label>
+      <label>Предусловия
+        <textarea id="preconditions" rows="1" placeholder="Например: пользователь зарегистрирован"></textarea>
+      </label>
+      <label>Приоритет
+        <select id="priority">
+          <option value="">Не указан</option>
+          <option>Высокий</option>
+          <option>Средний</option>
+          <option>Низкий</option>
+        </select>
+      </label>
+    </section>
+
+    <ol id="steps"></ol>
+    <p id="empty">Откройте тестируемый сайт и нажмите «Старт». Каждое действие появится здесь отдельным шагом.</p>
+    <button id="addStep" class="quiet" type="button">+ Добавить шаг вручную</button>
+    <button id="append" class="quiet" type="button" hidden>Продолжить запись в этот тест-кейс</button>
+  </main>
+
+  <footer>
+    <select id="format" aria-label="Формат экспорта"></select>
+    <button id="copy" type="button">Копировать</button>
+    <button id="save" type="button">Сохранить</button>
+  </footer>
+
+  <div id="toast" role="status" hidden><span></span><button type="button" hidden>Вернуть</button></div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

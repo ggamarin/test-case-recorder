@@ -1,0 +1,20 @@
+.page { height: auto; min-height: 100vh; }
+form { width: 100%; max-width: 600px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+h1 { margin: 0; font-size: 20px; }
+p { margin: 0; color: var(--muted); }
+p:empty { display: none; }
+#reason { color: var(--rec); }
+fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+legend { padding: 0 4px; font-weight: 600; }
+.choice { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.choice > input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--ok); }
+.choice input[type="text"] { display: inline-block; width: 180px; margin-left: 4px; }
+.apart { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.field { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; align-items: center; }
+.wide { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.wide textarea { resize: vertical; overflow: auto; }
+small { display: block; color: var(--muted); font-size: 13px; }
+.result { color: var(--muted); }
+#paths { margin: 4px 0 0; padding: 0; list-style: none; color: var(--text); overflow-wrap: anywhere; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }

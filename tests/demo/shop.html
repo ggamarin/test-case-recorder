@@ -1,0 +1,43 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Магазин</title>
+<style>.sw input{position:absolute;opacity:0;width:1px;height:1px}.sw i{display:inline-block;width:20px;height:20px;border:1px solid}
+.box{width:120px;height:50px;border:1px solid;display:inline-block}</style></head><body>
+<h1>Магазин</h1>
+<nav><a href="#" id="spa">Каталог</a> <a href="/help.html" target="_blank">Справка</a></nav>
+<p><label>Город <select name="city"><option>Москва</option><option>София</option></select></label></p>
+<p><label><input type="checkbox" name="agree"> Согласен с условиями</label></p>
+<p><label class="sw"><input type="checkbox" name="promo"><i></i> Промо</label></p>
+<p><label><input type="radio" name="pay" value="card"> Карта</label> <label><input type="radio" name="pay" value="cash"> Наличные</label></p>
+<p><label>Дата доставки <input type="date" name="date"></label> <label>Время <select name="slot" multiple size="3"><option>Утро</option><option>День</option><option>Вечер</option></select></label> <span id="slots"></span></p>
+<p><label>Аватар <input type="file" name="avatar"></label></p>
+<p><input placeholder="Поиск" id="q-83921" role="combobox"><span id="picked"></span></p>
+<ul><li>Чай <button>В корзину</button></li><li>Кофе <button>В корзину</button></li></ul>
+<p><button data-qa="open-cart" aria-label="Корзина"><svg width="16" height="16"><rect width="16" height="16"/></svg></button> <span id="total">Итого: 0 ₽</span></p>
+<p><span id="dbl">Двойной</span></p>
+<p><textarea aria-label="Комментарий"></textarea></p>
+<div id="chat" contenteditable="true" aria-label="Чат" style="border:1px solid;min-height:20px"></div><div id="log"></div>
+<div class="box" id="src" draggable="true">Карточка</div><div class="box" id="dst">Готово</div>
+<my-widget></my-widget>
+<iframe src="/frame.html" title="Оплата" width="300" height="60"></iframe>
+<dialog id="dlg"><h2>Ваша корзина</h2><p>Пусто</p><button id="close">Закрыть</button></dialog>
+<script>
+const $ = (s) => document.querySelector(s);
+$('#spa').onclick = (e) => { e.preventDefault(); history.pushState({}, '', '/catalog'); };
+$('[data-qa=open-cart]').onclick = () => $('#dlg').showModal();
+$('#close').onclick = () => $('#dlg').close();
+document.querySelectorAll('li button').forEach((b, i) => b.onclick = () => $('#total').textContent = `Итого: ${(i + 1) * 100} ₽`);
+$('#dbl').ondblclick = () => $('#dbl').textContent = 'Двойной!';
+$('[name=slot]').onchange = (e) => $('#slots').textContent = [...e.target.selectedOptions].map((o) => o.text).join(' и ');
+let n = 0;
+$('[role=combobox]').onkeydown = (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); n++; }
+  if (e.key === 'Enter') { e.preventDefault(); $('#picked').textContent = `Выбран вариант ${n}`; }
+};
+$('#chat').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#log').textContent = $('#chat').innerText; $('#chat').textContent = ''; } };
+$('#src').ondragstart = (e) => e.dataTransfer.setData('text/plain', 'x');
+$('#dst').ondragover = (e) => e.preventDefault();
+$('#dst').ondrop = (e) => { e.preventDefault(); $('#dst').textContent = 'Принято'; };
+customElements.define('my-widget', class extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button>Кнопка в тени</button><output></output>';
+    this.shadowRoot.querySelector('button').onclick = () => this.shadowRoot.querySelector('output').textContent = 'ок'; }
+});
+</script></body></html>

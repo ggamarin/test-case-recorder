@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Анкета клиента</title></head><body>
+<h1>Анкета</h1>
+<form id="f">
+<p><label>Имя <input name="first"></label> <label>Фамилия <input name="last"></label></p>
+<p><label>Телефон <input name="tel"></label> <label>Эл. почта <input type="email" name="mail"></label></p>
+<p><label>Дата рождения <input type="date" name="dob"></label> <label>Адрес доставки <input name="ship"></label></p>
+<p><label>Паспорт <input name="doc"></label> <label>Номер договора <input name="contract"></label></p>
+<p><label>Номер карты <input name="pan"></label></p>
+<p><label>Комментарий <textarea name="note"></textarea></label></p>
+<p><label>Скан <input type="file" name="scan"></label></p>
+<button>Сохранить</button></form>
+<div id="msg" role="status"></div>
+<div id="pad"><b>Введите ПИН</b><br></div><output id="dots"></output>
+<table><tr><td>Орлова Мария Петровна</td><td><button class="del">Удалить</button></td></tr><tr><td>Белов Пётр Ильич</td><td><button class="del">Удалить</button></td></tr></table>
+<p id="who"></p>
+<script>
+const $ = (s) => document.querySelector(s);
+for (let i = 1; i <= 10; i++) { const b = document.createElement('button'); b.textContent = i % 10; b.onclick = () => $('#dots').textContent += '•'; $('#pad').append(b); }
+$('#f').onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target);
+  $('#msg').textContent = `Спасибо, ${d.get('first')}! Письмо отправлено на ${d.get('mail')}`;
+  $('#who').textContent = `Клиент: ${d.get('last')}`; document.title = `Клиент ${d.get('last')}`;
+  history.pushState({}, '', `/profile.html/${encodeURIComponent(d.get('mail'))}?phone=${encodeURIComponent(d.get('tel'))}&tab=main`); };
+document.querySelectorAll('.del').forEach((b) => b.onclick = () => b.closest('tr').remove());
+</script></body></html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Сохранить тест-кейс</title>
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="forms.css">
+</head>
+<body class="page">
+  <form id="form">
+    <h1>Сохранить тест-кейс</h1>
+    <p id="reason" role="status"></p>
+
+    <label class="field wide">Имя файла <input id="name" type="text" autocomplete="off"></label>
+
+    <fieldset>
+      <legend>Формат</legend>
+      <label class="field">Тест-кейс <select id="caseFormat"></select></label>
+      <label class="choice"><input type="checkbox" id="withAuto"> <span>Добавить автотест</span></label>
+      <label class="field" id="autoRow">Автотест <select id="autoFormat"></select></label>
+    </fieldset>
+
+    <fieldset id="placeBox">
+      <legend>Куда сохранить</legend>
+      <label class="choice"><input type="radio" name="place" value="downloads"> <span>В «Загрузки», в папку
+        <input id="subfolder" type="text" autocomplete="off" placeholder="без папки" aria-label="Папка внутри «Загрузок»"></span></label>
+      <div id="folderRow" class="row">
+        <label class="choice"><input type="radio" name="place" value="folder"> <span>В другую папку: <b id="folderName"></b></span></label>
+        <button id="pickFolder" type="button">Выбрать папку</button>
+      </div>
+      <label class="choice"><input type="radio" name="place" value="ask"> <span>Каждый раз выбирать в системном окне</span></label>
+    </fieldset>
+
+    <div class="result"><span>Будет сохранено</span><ul id="paths"></ul></div>
+
+    <label class="choice"><input type="checkbox" id="askAfterStop"> <span>Показывать это окно после каждой остановки</span></label>
+    <div class="actions">
+      <button id="cancel" type="button">Не сохранять</button>
+      <button class="primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+  <script type="module" src="save.js"></script>
+</body>
+</html>

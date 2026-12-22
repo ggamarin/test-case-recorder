@@ -1,0 +1,86 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f6f4, #1b1d1c);
+  --card: light-dark(#ffffff, #252827);
+  --text: light-dark(#1d211f, #e6e9e7);
+  --muted: light-dark(#5d6561, #9ba39f);
+  --line: light-dark(#dadedb, #3a3f3d);
+  --ok: light-dark(#1f7a5c, #6cc7a4);
+  --rec: light-dark(#c8321f, #e8614f);
+  --on-rec: light-dark(#ffffff, #1b1d1c);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--card); cursor: pointer; white-space: nowrap;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+input, select, textarea {
+  width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+}
+textarea { display: block; resize: none; overflow: hidden; }
+::placeholder { color: var(--muted); opacity: 1; }
+
+header { padding: 12px; border-bottom: 1px solid var(--line); }
+.cases, .controls, footer { display: flex; gap: 8px; }
+.controls { margin-top: 8px; }
+.controls button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; font-weight: 600; }
+.controls i { width: 12px; height: 12px; background: currentColor; }
+.i-start { border-radius: 50%; }
+.i-pause { clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
+.i-stop { border-radius: 2px; }
+#start:not(:disabled), .primary { background: var(--rec); border-color: var(--rec); color: var(--on-rec); }
+.primary { font-weight: 600; }
+#pick { width: 100%; margin-top: 8px; }
+#target { margin: 8px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ok); text-decoration: underline; }
+#pick[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--on-rec); }
+#status { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+#status:empty { display: none; }
+#status.error { color: var(--rec); }
+
+main { flex: 1; overflow-y: auto; padding: 12px; }
+.meta { display: grid; gap: 8px; margin-bottom: 16px; }
+.meta label { display: grid; gap: 2px; color: var(--muted); font-size: 13px; }
+.meta input, .meta textarea, .meta select { color: var(--text); font-size: 14px; }
+
+#steps { list-style: none; margin: 0; padding: 0; }
+.step {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); padding: 8px 8px 8px 0; margin-bottom: 8px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+}
+.num { padding-top: 5px; text-align: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.step textarea { padding: 4px 6px; border-color: transparent; background: none; }
+.step textarea:hover { border-color: var(--line); }
+.check { display: flex; align-items: flex-start; }
+.check::before { content: '✓'; padding-top: 5px; color: var(--ok); }
+.check textarea { font-size: 13px; }
+.check button, .tools button {
+  min-height: 26px; min-width: 26px; padding: 0 6px; border-color: transparent; background: none; color: var(--muted); font-size: 13px;
+}
+.check button:hover, .tools button:hover:not(:disabled) { color: var(--text); }
+.tools { display: flex; align-items: center; gap: 2px; }
+.tools .css {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left;
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+}
+.tools .add { margin-left: auto; }
+#empty { margin: 24px 8px; color: var(--muted); text-align: center; }
+.quiet + .quiet { margin-top: 8px; }
+.quiet { width: 100%; border-style: dashed; background: none; color: var(--muted); }
+
+footer { padding: 12px; border-top: 1px solid var(--line); }
+#toast {
+  position: fixed; left: 12px; right: 12px; bottom: 64px; display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: 8px; background: var(--text); color: var(--bg);
+}
+#toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#toast button { background: none; border-color: currentColor; }
