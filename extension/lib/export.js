@@ -1,26 +1,31 @@
-import { stepText, checkText, caseTitle, secretNamer, personal } from './format.js';
+import { stepText, checkText, timingText, caseTitle, secretNamer, personal } from './format.js';
 import { toSelenium, toSelenide, javaClassName } from './java.js';
 
-const rows = (c) => c.steps.map((s, i) => ({
+// shots: { [id шага]: { bytes, width, height, path } }. Есть только при сохранении в файл.
+const rows = (c, shots = {}) => c.steps.map((s, i) => ({
   n: i + 1,
+  shot: shots[s.id],
+  timings: s.expected.map((e) => e.timing).filter(Boolean),
   step: stepText(s).trim(),
   expected: s.expected.map((e) => checkText(e).trim()).filter(Boolean),
 }));
 
 // ---------- TXT ----------
 
-export function toText(c) {
+export function toText(c, shots) {
   const title = caseTitle(c);
   const out = [title, '='.repeat(Math.min(title.length, 80)), ''];
   if (c.priority) out.push(`Приоритет: ${c.priority}`, '');
   if (c.preconditions.trim()) out.push('Предусловия:', ...c.preconditions.trim().split(/\r?\n/), '');
   out.push('Шаги:', '');
-  for (const r of rows(c)) {
+  for (const r of rows(c, shots)) {
     const pad = ' '.repeat(String(r.n).length + 2);
     const wrap = (s) => s.replace(/\r?\n/g, `\n${pad}`);
     out.push(`${r.n}. ${wrap(r.step)}`);
     if (r.expected.length === 1) out.push(`${pad}Ожидаемый результат: ${wrap(r.expected[0])}`);
     if (r.expected.length > 1) out.push(`${pad}Ожидаемый результат:`, ...r.expected.map((e) => `${pad}- ${wrap(e)}`));
+    out.push(...r.timings.map((t) => `${pad}${timingText(t)}`));
+    if (r.shot) out.push(`${pad}Скриншот: ${r.shot.path}`);
     out.push('');
   }
   return out.join('\n').trimEnd().replace(/\n/g, '\r\n') + '\r\n';
@@ -28,14 +33,20 @@ export function toText(c) {
 
 // ---------- RTF: открывается в Word, WordPad, LibreOffice и TextEdit ----------
 
-export function toRtf(c) {
+export function toRtf(c, shots) {
   const esc = (s) => String(s).replace(/[\\{}]/g, '\\$&').replace(/\r?\n/g, '\\line ').replace(/\t/g, '\\tab ')
     .replace(/[^\x00-\x7f]/g, (ch) => `\\u${ch.charCodeAt(0) << 16 >> 16}?`);
-  const edges = [600, 5400, 9638];
-  const row = (cells, head = false) => {
+  const columns = [600, 5400, 9638];
+  const row = (cells, head = false, edges = columns) => {
     const border = ['t', 'l', 'b', 'r'].map((s) => `\\clbrdr${s}\\brdrs\\brdrw10`).join('');
     return `\\trowd\\trgaph100${head ? '\\trhdr' : ''}\\trkeep${edges.map((x) => `${border}\\cellx${x}`).join('')}\n` +
       cells.map((t) => `\\pard\\intbl\\sb60\\sa60${head ? '\\b' : ''} ${t}${head ? '\\b0' : ''}\\cell`).join('\n') + '\\row\n';
+  };
+  // Размеры в твипах: 1440 на дюйм
+  const picture = ({ bytes, width, height }) => {
+    const w = Math.min(9300, width * 15);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `{\\pict\\jpegblip\\picw${width}\\pich${height}\\picwgoal${w}\\pichgoal${Math.round(w * height / width)}\n${hex.replace(/.{128}/g, '$&\n')}}`;
   };
   const para = (text, style = '') => `\\pard\\sa160${style} ${text}\\par\n`;
   return '{\\rtf1\\ansi\\ansicpg1251\\uc1\\deff0{\\fonttbl{\\f0\\fswiss\\fcharset204 Arial;}}\n' +
@@ -44,41 +55,50 @@ export function toRtf(c) {
     (c.priority ? para(`{\\b ${esc('Приоритет:')}} ${esc(c.priority)}`) : '') +
     (c.preconditions.trim() ? para(`{\\b ${esc('Предусловия')}}\\line ${esc(c.preconditions.trim())}`) : '') +
     row(['№', 'Шаг', 'Ожидаемый результат'].map(esc), true) +
-    rows(c).map((r) => row([r.n, esc(r.step), r.expected.map(esc).join('\\line ')])).join('') +
+    rows(c, shots).map((r) => row([r.n, esc(r.step), [...r.expected, ...r.timings.map(timingText)].map(esc).join('\\line ')]) +
+      (r.shot ? row([picture(r.shot)], false, [9638]) : '')).join('') +
     '\\pard\\par}\n';
 }
 
 // ---------- Markdown ----------
 
-export function toMarkdown(c) {
+export function toMarkdown(c, shots) {
   const esc = (s) => s.replace(/\\/g, '\\\\').replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/([|*`[\]])/g, '\\$1').replace(/\r?\n/g, '<br>');
   const out = [`# ${esc(caseTitle(c))}`, ''];
   if (c.priority) out.push(`**Приоритет:** ${c.priority}`, '');
   if (c.preconditions.trim()) out.push('**Предусловия**', '', ...c.preconditions.trim().split(/\r?\n/).map((l) => esc(l) + '  '), '');
   out.push('| № | Шаг | Ожидаемый результат |', '| --- | --- | --- |');
-  for (const r of rows(c)) out.push(`| ${r.n} | ${esc(r.step)} | ${r.expected.map(esc).join('<br>')} |`);
+  const list = rows(c, shots);
+  for (const r of list) out.push(`| ${r.n} | ${esc(r.step)} | ${[...r.expected, ...r.timings.map(timingText)].map(esc).join('<br>')} |`);
+  if (list.some((r) => r.shot)) out.push('', '## Скриншоты');
+  for (const r of list) if (r.shot) out.push('', `**Шаг ${r.n}.** ${esc(r.step)}`, '', `![Шаг ${r.n}](<${r.shot.path}>)`);
   return out.join('\n') + '\n';
 }
 
 // ---------- CSV: разделитель «;», чтобы Excel с русской локалью открывал без настройки ----------
 
-export function toCsv(c) {
+export function toCsv(c, shots) {
   const cell = (v) => {
     let s = String(v ?? '');
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // текст со страницы не должен стать формулой
     return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const table = [['Название', 'Приоритет', 'Предусловия', '№', 'Шаг', 'Ожидаемый результат']];
-  rows(c).forEach((r, i) => table.push([
+  const list = rows(c, shots);
+  const timed = list.some((r) => r.timings.length);
+  const shown = list.some((r) => r.shot);
+  const table = [['Название', 'Приоритет', 'Предусловия', '№', 'Шаг', 'Ожидаемый результат',
+    ...(timed ? ['Загрузка, мс', 'Первый байт, мс', 'DOM, мс', 'LCP, мс'] : []), ...(shown ? ['Скриншот'] : [])]];
+  list.forEach((r, i) => table.push([
     ...(i ? ['', '', ''] : [caseTitle(c), c.priority, c.preconditions.trim()]), r.n, r.step, r.expected.join('\n'),
+    ...(timed ? ['load', 'ttfb', 'dom', 'lcp'].map((k) => r.timings.at(-1)?.[k] ?? '') : []), ...(shown ? [r.shot?.path || ''] : []),
   ]));
   return '\ufeff' + table.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }
 
 // ---------- JSON ----------
 
-export function toJson(c) {
+export function toJson(c, shots = {}) {
   return JSON.stringify({
     title: caseTitle(c),
     priority: c.priority || null,
@@ -96,7 +116,8 @@ export function toJson(c) {
       css: s.target?.css,
       frame: s.target?.frame.length ? s.target.frame : undefined,
       tab: s.tab,
-      expected: s.expected.map((e) => ({ text: checkText(e), kind: e.kind, locator: e.target?.locator, url: e.url })),
+      expected: s.expected.map((e) => ({ text: checkText(e), kind: e.kind, locator: e.target?.locator, url: e.url, timingMs: e.timing })),
+      screenshot: shots[s.id]?.path,
     })),
   }, null, 2) + '\n';
 }
@@ -213,7 +234,7 @@ export function toPlaywright(c) {
 
 export const FORMATS = {
   txt: { type: 'case', label: 'TXT', ext: 'txt', mime: 'text/plain', build: toText },
-  rtf: { type: 'case', label: 'RTF (Word)', ext: 'rtf', mime: 'application/rtf', build: toRtf },
+  rtf: { type: 'case', label: 'RTF (Word)', ext: 'rtf', mime: 'application/rtf', embeds: true, build: toRtf },
   md: { type: 'case', label: 'Markdown', ext: 'md', mime: 'text/markdown', build: toMarkdown },
   csv: { type: 'case', label: 'CSV (Excel, TMS)', ext: 'csv', mime: 'text/csv', build: toCsv },
   json: { type: 'case', label: 'JSON', ext: 'json', mime: 'application/json', build: toJson },

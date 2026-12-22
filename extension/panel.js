@@ -1,6 +1,7 @@
-import { stepText, checkText, caseTitle } from './lib/format.js';
+import { stepText, checkText, caseTitle, timingText } from './lib/format.js';
 import { FORMATS, formatsOf } from './lib/export.js';
-import { DEFAULTS, loadFolder } from './lib/settings.js';
+import { DEFAULTS } from './lib/settings.js';
+import { getShot, loadFolder } from './lib/db.js';
 import { describePlace } from './lib/place.js';
 
 const $ = (id) => document.getElementById(id);
@@ -71,23 +72,32 @@ function createStep({ id }) {
   const checks = el('div', { className: 'checks' });
   const css = button('', 'Скопировать CSS-селектор', () => copy(css.textContent, 'Селектор скопирован'));
   css.className = 'css';
-  const hide = button('Скрыть', 'Скрыть введённое значение', () => send('hideStep', { id }));
+  const hide = button('Скрыть', 'Скрыть введённое значение', () => hideStep(id));
   hide.className = 'hide';
   const add = button('+ результат', 'Добавить ожидаемый результат', () => { focusNew = true; send('addCheck', { stepId: id }); });
   add.className = 'add';
   const up = button('↑', 'Переместить выше', () => send('moveStep', { id, by: -1 }));
   const down = button('↓', 'Переместить ниже', () => send('moveStep', { id, by: 1 }));
   const del = button('✕', 'Удалить шаг', () => removeStep(id));
-  node.append(num, el('div', {}, text, checks, el('div', { className: 'tools' }, css, hide, add, up, down, del)));
-  node.parts = { num, text, checks, css, hide, up, down };
+  const timing = el('p', { className: 'timing' });
+  const image = el('img', { alt: '' });
+  const shot = button('', 'Открыть скриншот', () => send('openShot', { id }));
+  shot.className = 'shot';
+  shot.append(image);
+  node.append(num, el('div', {}, text, checks, timing, shot, el('div', { className: 'tools' }, css, hide, add, up, down, del)));
+  node.parts = { num, text, checks, timing, shot, image, css, hide, up, down };
   return node;
 }
 
 function updateStep(node, step, i) {
-  const { num, text, checks, css, hide, up, down } = node.parts;
+  const { num, text, checks, timing, shot, image, css, hide, up, down } = node.parts;
   num.textContent = i + 1;
   setValue(text, stepText(step));
   text.placeholder = 'Опишите шаг';
+  const times = step.expected.map((c) => c.timing).filter(Boolean);
+  timing.textContent = times.map(timingText).join('\n');
+  timing.hidden = !times.length;
+  showShot(shot, image, step);
   css.textContent = step.target?.css || '';
   css.hidden = !step.target || state.settings.purpose !== 'auto';
   hide.hidden = step.action !== 'fill' || !!step.secret || !!step.mask || !step.value;
@@ -102,6 +112,25 @@ function createCheck(stepId, { id }) {
   node.area.placeholder = 'Что должно произойти';
   node.append(node.area, button('✕', 'Удалить результат', () => send('deleteCheck', { stepId, id })));
   return node;
+}
+
+async function showShot(button, image, step) {
+  button.hidden = !step.shot;
+  const version = step.shot ? String(step.shot.at) : '';
+  if (image.dataset.version === version) return;
+  image.dataset.version = version;
+  if (image.src) URL.revokeObjectURL(image.src);
+  image.removeAttribute('src');
+  if (!version) return;
+  image.width = step.shot.width;
+  image.height = step.shot.height;
+  const blob = await getShot(step.id);
+  if (blob && image.dataset.version === version) image.src = URL.createObjectURL(blob);
+}
+
+async function hideStep(id) {
+  await send('hideStep', { id });
+  if (state.current.steps.some((s) => s.shot)) toast('Значение скрыто в шагах. Проверьте скриншоты: там его можно закрасить вручную.');
 }
 
 async function removeStep(id) {

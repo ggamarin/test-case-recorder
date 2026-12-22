@@ -1,5 +1,6 @@
-import { loadFolder, loadSettings, saveSettings } from './lib/settings.js';
-import { buildFiles, defaultName, saveFiles } from './lib/save.js';
+import { loadFolder } from './lib/db.js';
+import { loadSettings, saveSettings } from './lib/settings.js';
+import { buildFiles, defaultName, plan, saveFiles } from './lib/save.js';
 import { bindPlace, describePlace, fillFormats } from './lib/place.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,15 +19,15 @@ $('askAfterStop').checked = settings.askAfterStop;
 $('askAfterStop').onchange = () => saveSettings({ askAfterStop: $('askAfterStop').checked });
 
 const place = bindPlace($('placeBox'), settings, preview);
-const files = () => buildFiles(testCase, [$('caseFormat').value, ...($('withAuto').checked ? [$('autoFormat').value] : [])], $('name').value);
+const chosen = () => [testCase, [$('caseFormat').value, ...($('withAuto').checked ? [$('autoFormat').value] : [])], $('name').value, place().place];
 
 function preview() {
   $('autoRow').hidden = !$('withAuto').checked;
   if (!testCase) return;
   const where = place();
-  $('paths').replaceChildren(...files().map((f) => {
+  $('paths').replaceChildren(...plan(...chosen()).files.map((name) => {
     const li = document.createElement('li');
-    li.textContent = where.place === 'ask' ? `${f.name} (${describePlace(where)})` : `${describePlace(where)} / ${f.name}`;
+    li.textContent = where.place === 'ask' ? `${name} (${describePlace(where)})` : `${describePlace(where)} / ${name}`;
     return li;
   }));
 }
@@ -41,7 +42,7 @@ $('form').onsubmit = async (e) => {
   try {
     const where = place();
     if (where.place === 'folder') await (await loadFolder())?.requestPermission({ mode: 'readwrite' });
-    const saved = await saveFiles(files(), where);
+    const saved = await saveFiles(await buildFiles(...chosen()), where);
     await chrome.storage.session.set({ lastSave: { at: Date.now(), saved } });
     window.close();
   } catch (err) {

@@ -1,0 +1,15 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Снимки</title></head><body>
+<h1>Снимки</h1>
+<div style="height:1200px"></div>
+<p id="person">Орлова Мария Петровна</p>
+<p id="plain">Заказ собран и ждёт отправки</p>
+<p id="runner" style="position:relative;left:0">Белов Пётр Ильич</p>
+<button id="low">Обновить</button> <button id="other">Проверить</button> <button id="move">Двигать</button> <button id="many">Много строк</button>
+<div id="rows"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+let timer;
+$('#move').onclick = () => { let x = 0; timer = setInterval(() => { x = (x + 7) % 500; $('#runner').style.left = `${x}px`; }, 16); };
+window.stopMove = () => clearInterval(timer);
+$('#many').onclick = () => { $('#rows').innerHTML = Array.from({ length: 5000 }, (_, i) => `<div><span>Строка ${i}</span> <b>текст</b></div>`).join(''); };
+</script></body></html>

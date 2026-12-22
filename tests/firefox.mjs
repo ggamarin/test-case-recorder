@@ -87,7 +87,7 @@ try {
   await click('[name=agree]');
   await click('[role=combobox]'); await type('ча\uE015\uE007');
   await click('li:nth-child(2) button');
-  await click('#spa'); await sleep(500);
+  await click('#spa'); await sleep(2500);
 
   const data = JSON.parse(await run(panel, `chrome.storage.local.get(null).then((s) => JSON.stringify(s['case:' + s.currentId]))`));
   const shown = JSON.parse(await run(panel, `JSON.stringify([...document.querySelectorAll('.step')].map((n) => n.querySelector('textarea').value))`));
@@ -116,8 +116,12 @@ try {
   await sleep(1500);
   const last = await run(panel, `chrome.storage.session.get('lastSave').then(JSON.stringify)`);
   const files = await readdir(`${profile}/Downloads/Тест-кейсы`).catch(() => []);
-  assert.ok(files.length === 1 && files[0].endsWith('.txt'), `файл не сохранён: ${last}`);
-  assert.ok((await readFile(`${profile}/Downloads/Тест-кейсы/${files[0]}`, 'utf8')).includes('1. Открыть страницу'));
+  const saved = files.find((f) => f.endsWith('.txt'));
+  const folder = files.find((f) => f.includes('скриншоты'));
+  assert.ok(files.length === 2 && saved && folder, `файлы не сохранены: ${files} ${last}`);
+  assert.ok((await readdir(`${profile}/Downloads/Тест-кейсы/${folder}`)).length >= 1, 'нет скриншотов');
+  assert.ok(data.steps.flatMap((s) => s.expected).some((c) => c.timing), 'нет времени загрузки');
+  assert.ok((await readFile(`${profile}/Downloads/Тест-кейсы/${saved}`, 'utf8')).includes('1. Открыть страницу'));
   console.log(`Firefox: записано ${steps.length} шагов, всё совпало, файл сохранён`);
   code = 0;
 } catch (e) {

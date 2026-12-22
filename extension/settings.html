@@ -33,12 +33,20 @@
     </fieldset>
 
     <fieldset>
+      <legend>Что добавлять к шагам</legend>
+      <label class="choice"><input type="checkbox" id="shots"> <span>Скриншоты
+        <small>Поля ввода, найденные личные данные, фото, видео, canvas и чужие фреймы закрашиваются до сохранения. В RTF снимки лежат внутри файла, для остальных форматов рядом появится папка.</small></span></label>
+      <label class="choice"><input type="checkbox" id="timing"> <span>Время загрузки страниц
+        <small>Полная загрузка, первый байт, готовность DOM и LCP. Переходы внутри SPA не измеряются.</small></span></label>
+    </fieldset>
+
+    <fieldset>
       <legend>Личные данные</legend>
       <p>Имена, почта, телефоны, адреса, документы, счета и логины заменяются до сохранения. Пароли, коды и данные карт не записываются совсем.</p>
       <label class="choice"><input type="radio" name="maskStyle" value="fake"> <span>Заменять вымышленными: user@example.com, Иванов Иван Иванович</span></label>
       <label class="choice"><input type="radio" name="maskStyle" value="stub"> <span>Заменять заглушками: [email], [ФИО]</span></label>
       <label class="choice apart"><input type="checkbox" id="strict"> <span>Строгий режим: не записывать никакой введённый текст
-        <small>Включите, если в обычных полях вроде комментария или поиска бывают личные данные.</small></span></label>
+        <small>Включите, если в обычных полях вроде комментария или поиска бывают личные данные. На скриншотах останутся только подписи и кнопки.</small></span></label>
       <label class="field wide">Какие ещё поля скрывать
         <textarea id="hiddenFields" rows="3" placeholder="Номер договора&#10;contract_id"></textarea>
         <small>Подпись поля или его name, по одному на строку.</small></label>

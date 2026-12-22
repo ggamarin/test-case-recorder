@@ -81,6 +81,13 @@ function autoCheckText(c) {
   }
 }
 
+const seconds = (ms) => `${(ms / 1000).toFixed(2).replace('.', ',')} с`;
+
+export function timingText({ load, ttfb, dom, lcp }) {
+  const parts = [`первый байт ${seconds(ttfb)}`, `DOM ${seconds(dom)}`, ...(lcp ? [`LCP ${seconds(lcp)}`] : [])];
+  return `Загрузка ${seconds(load)} (${parts.join(', ')})`;
+}
+
 export const checkText = (check) => check.text ?? autoCheckText(check);
 export const caseTitle = (c) => oneLine(c.title) || 'Тест-кейс без названия';
 

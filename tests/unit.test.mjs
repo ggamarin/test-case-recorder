@@ -4,6 +4,11 @@ import { newCase, newStep, newCheck } from '../extension/lib/model.js';
 import { stepText, keyLabel } from '../extension/lib/format.js';
 import { scrubCase } from '../extension/lib/scrub.js';
 import { toSelenium, toSelenide, javaClassName } from '../extension/lib/java.js';
+import { zip } from '../extension/lib/zip.js';
+import { plan } from '../extension/lib/save.js';
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { toMarkdown, toCsv, toJson, toPlaywright, toText, toRtf } from '../extension/lib/export.js';
 
 const M = globalThis.__tcMask;
@@ -141,4 +146,63 @@ test('TXT и RTF', () => {
   const rtf = toRtf(c);
   assert.ok(/^[\x00-\x7f]*$/.test(rtf));
   assert.ok(rtf.includes('\\{1\\} \\\\ '));
+});
+
+const withShot = () => {
+  const c = newCase();
+  c.title = 'Вход';
+  const s = newStep({ action: 'goto', url: 'https://a.ru/', text: 'Открыть' });
+  s.shot = { width: 100, height: 50, at: 1 };
+  s.expected.push(newCheck({ kind: 'url', url: 'https://a.ru/', title: 'А', timing: { load: 1234, ttfb: 80, dom: 700 } }));
+  c.steps.push(s);
+  return [c, { [s.id]: { ...s.shot, bytes: new Uint8Array([0xff, 0xd8, 1]), path: 'Вход скриншоты/шаг-01.jpg' } }];
+};
+
+test('скриншоты и время загрузки попадают в форматы', () => {
+  const [c, shots] = withShot();
+  const time = 'Загрузка 1,23 с (первый байт 0,08 с, DOM 0,70 с)';
+  assert.ok(toText(c, shots).includes(time) && toText(c, shots).includes('Скриншот: Вход скриншоты/шаг-01.jpg'));
+  assert.ok(toMarkdown(c, shots).includes(time) && toMarkdown(c, shots).includes('![Шаг 1](<Вход скриншоты/шаг-01.jpg>)'));
+  assert.match(toRtf(c, shots), /\\pict\\jpegblip\\picw100\\pich50.*\nffd801\}/);
+  assert.ok(toCsv(c, shots).includes('1234;80;700;;Вход скриншоты/шаг-01.jpg'));
+  assert.equal(JSON.parse(toJson(c, shots)).steps[0].screenshot, 'Вход скриншоты/шаг-01.jpg');
+  assert.ok(!toText(c).includes('Скриншот') && !toMarkdown(c).includes('!['));
+});
+
+test('что сохраняется: архив только когда место спрашивает система', () => {
+  const [c] = withShot();
+  assert.deepEqual(plan(c, ['txt'], '', 'ask').files, ['Вход.zip']);
+  assert.deepEqual(plan(c, ['rtf'], '', 'ask').files, ['Вход.rtf']);
+  assert.deepEqual(plan(c, ['txt'], '', 'downloads').files, ['Вход.txt', 'папка со скриншотами']);
+  delete c.steps[0].shot;
+  assert.deepEqual(plan(c, ['txt'], '', 'ask').files, ['Вход.txt']);
+});
+
+test('ZIP открывается обычным распаковщиком, русские имена целы', () => {
+  const file = `${mkdtempSync(`${tmpdir()}/tcr-`)}/a.zip`;
+  writeFileSync(file, zip([{ name: 'Вход.txt', bytes: Buffer.from('привет') }, { name: 'папка/шаг-01.jpg', bytes: new Uint8Array(5000).fill(7) }]));
+  const py = 'import zipfile,sys,json;z=zipfile.ZipFile(sys.argv[1]);print(json.dumps([z.testzip(),z.namelist(),z.read("Вход.txt").decode()]))';
+  assert.deepEqual(JSON.parse(execFileSync('python3', ['-c', py, file], { encoding: 'utf8' })), [null, ['Вход.txt', 'папка/шаг-01.jpg'], 'привет']);
+});
+
+test('личные данные находятся и в склеенном тексте соседних элементов', () => {
+  const M = globalThis.__tcMask;
+  const cfg = { maskStyle: 'stub', known: [{ value: 'Ли', kind: 'person' }] };
+  for (const [text, secrets] of [
+    ['КураторБелов Пётр Ильич', ['Белов', 'Пётр', 'Ильич']], ['ФИООрлова Мария ПетровнаУдалить', ['Орлова', 'Мария', 'Петровна']],
+    ['Телефон+7 912 345-67-89', ['912', '89']], ['Телефон89123456789', ['8912']], ['ОрловаМария Петровна', ['Орлова', 'Мария']],
+    ['Менеджер Мария Петровна Орлова', ['Мария', 'Орлова']], ['КлиентЛи', ['Ли']],
+  ]) {
+    const { text: safe, fragment } = M.scan(text, cfg);
+    const covered = M.ranges(text, cfg).reduce((s, [a, b]) => s.slice(0, a) + '#'.repeat(b - a) + s.slice(b), text);
+    for (const w of secrets) {
+      assert.ok(!safe.replace(M.render('person', cfg), '').includes(w), `${text} -> ${safe}`);
+      assert.ok(!covered.includes(w), `${text} -> ${covered}`);
+      assert.ok(!fragment.includes(w), `${text}: ${fragment}`);
+    }
+  }
+  for (const text of ['JavaScript и TypeScript', 'Размер10', 'Заказ №1234', 'Кнопка Отправить']) {
+    assert.equal(M.scan(text, cfg).text, text);
+    assert.deepEqual(M.ranges(text, cfg), []);
+  }
 });

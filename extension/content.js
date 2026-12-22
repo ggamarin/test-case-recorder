@@ -403,6 +403,7 @@
   // ---------- Отправка ----------
 
   let active = false;
+  let lastTarget = null; // обводится на скриншоте
   let lastActionAt = Date.now();
 
   function send(message) {
@@ -426,6 +427,7 @@
   function step(action, el, extra = {}, event = null) {
     lastActionAt = Date.now();
     const target = el ? describe(el) : null;
+    lastTarget = el;
     const entry = { ready: !event, message: { type: 'step', step: { action, target, ...extra, key: DOC_ID + (target?.css || '') } } };
     outbox.push(entry);
     if (event) {
@@ -685,6 +687,48 @@
     }
   }
 
+  // ---------- Время загрузки страницы ----------
+
+  function reportTiming() {
+    if (window !== window.top) return;
+    const entry = () => performance.getEntriesByType('navigation')[0];
+    const page = (url) => url.split('#')[0];
+    // Запись началась на уже открытой странице, а SPA успела сменить адрес: замер относится к другой странице
+    if (document.readyState !== 'loading' && page(entry()?.name || '') !== page(location.href)) return;
+    let lcp = 0;
+    try {
+      new PerformanceObserver((list) => { lcp = list.getEntries().at(-1).startTime; })
+        .observe({ type: 'largest-contentful-paint', buffered: true });
+    } catch { /* браузер не умеет LCP */ }
+    const report = () => {
+      const nav = entry();
+      if (!active || !nav?.loadEventEnd) return;
+      const ms = (v) => Math.max(0, Math.round(v - (nav.activationStart || 0)));
+      send({ type: 'timing', timing: {
+        load: ms(nav.loadEventEnd), ttfb: ms(nav.responseStart), dom: ms(nav.domContentLoadedEventEnd), ...(lcp ? { lcp: ms(lcp) } : {}),
+      } });
+    };
+    // LCP может уточниться и после события load
+    const loaded = () => { setTimeout(report); setTimeout(report, 2000); };
+    if (document.readyState === 'complete') loaded();
+    else window.addEventListener('load', loaded, { once: true });
+  }
+
+  // ---------- Скриншот ----------
+
+  // Два кадра подряд гарантируют, что на экране уже то состояние, которое мы сейчас измерим
+  function answerRedact(reply) {
+    const late = setTimeout(() => reply(null), 500);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      clearTimeout(late);
+      let areas = null;
+      try {
+        if (active && !picking) areas = globalThis.__tcRedact(cfg, lastTarget);
+      } catch { /* без скриншота лучше, чем с незакрашенными данными */ }
+      reply(areas);
+    }));
+  }
+
   // ---------- Включение и выключение ----------
 
   function start(config = cfg) {
@@ -700,6 +744,7 @@
     const scan = () => document.documentElement && queueLive(document.documentElement);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan, { once: true });
     else scan();
+    reportTiming();
   }
 
   function stop() {
@@ -712,7 +757,8 @@
     pick(false);
   }
 
-  chrome.runtime.onMessage.addListener((m) => {
+  chrome.runtime.onMessage.addListener((m, sender, reply) => {
+    if (m.type === 'redact') { answerRedact(reply); return true; }
     if (m.type === 'stop') stop();
     if (m.type === 'config') cfg = m.config;
     if (m.type === 'pick') pick(m.on);

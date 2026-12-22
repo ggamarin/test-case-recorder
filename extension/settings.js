@@ -26,7 +26,7 @@ for (const name of ['purpose', 'maskStyle']) {
 const showAuto = () => { $('autoRow').hidden = document.querySelector('[name="purpose"]:checked').value !== 'auto'; };
 showAuto();
 
-for (const id of ['askAfterStop', 'strict']) {
+for (const id of ['askAfterStop', 'strict', 'shots', 'timing']) {
   $(id).checked = settings[id];
   $(id).onchange = () => save({ [id]: $(id).checked });
 }

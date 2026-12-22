@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Скриншот</title>
+  <link rel="stylesheet" href="panel.css">
+  <style>
+    header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    header p { flex: 1; min-width: 260px; margin: 0; color: var(--muted); }
+    canvas { display: block; max-width: 100%; margin: 0 auto; cursor: crosshair; touch-action: none; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <header>
+    <p id="hint" role="status">Выделите мышью область, чтобы закрасить её.</p>
+    <button id="undo" type="button" disabled>Отменить</button>
+    <button id="remove" type="button">Удалить скриншот</button>
+    <button id="save" class="primary" type="button" disabled>Сохранить</button>
+  </header>
+  <main><canvas id="canvas"></canvas></main>
+  <script type="module" src="shot.js"></script>
+</body>
+</html>

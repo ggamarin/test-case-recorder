@@ -1,6 +1,6 @@
 // Записывает сценарий на демо-стенде настоящим расширением, проверяет шаги,
 // затем прогоняет сгенерированный автотест на том же стенде.
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { serveDemo } from './server.mjs';
@@ -39,7 +39,7 @@ try {
   await page.keyboard.type('wrong');
   await page.click('button');
   await page.waitForSelector('text=Неверный пароль');
-  await pause(500);
+  await pause(1500); // человек не щёлкает быстрее, а снимку нужно время
   await page.fill('[name=password]', '');
   await page.type('[name=password]', 'super-secret-1');
   await page.keyboard.press('Enter');
@@ -66,7 +66,7 @@ try {
   await page.keyboard.press('Enter');
   await verify('#picked');
   await page.click('li:nth-child(2) button');
-  await pause();
+  await pause(1500);
 
   await verify('#total');
 
@@ -116,6 +116,15 @@ try {
   // После «Стоп» оба файла сами легли в папку из настроек
   assert.ok((await waitFile(`${downloads}/Тест-кейсы/Покупка вход и корзина.md`)).includes('Неверный пароль'));
   assert.ok((await waitFile(`${downloads}/Тест-кейсы/Покупка вход и корзина.spec.ts`)).includes('test.step'));
+  const savedMd = await waitFile(`${downloads}/Тест-кейсы/Покупка вход и корзина.md`);
+  const images = [...savedMd.matchAll(/!\[Шаг \d+\]\(<(.+?)>\)/g)].map((m) => m[1]);
+  assert.ok(images.length >= 3, `скриншотов: ${images.length}`);
+  for (const p of images) {
+    await waitFile(`${downloads}/Тест-кейсы/${p}`);
+    assert.deepEqual([...(await readFile(`${downloads}/Тест-кейсы/${p}`)).subarray(0, 2)], [0xff, 0xd8], p);
+  }
+  await copyFile(`${downloads}/Тест-кейсы/${images.at(-1)}`, `${out}/shot-last.jpg`);
+  assert.match(savedMd, /Загрузка \d+,\d\d с \(первый байт/);
   await page.click('h1');
   await pause();
 

@@ -1,7 +1,7 @@
 // Выбор места и формата. Общий для настроек и окна сохранения.
 import { formatsOf } from './export.js';
 import { cleanFolder } from './save.js';
-import { loadFolder, storeFolder } from './settings.js';
+import { loadFolder, storeFolder } from './db.js';
 
 export const canPickFolder = typeof globalThis.showDirectoryPicker === 'function';
 

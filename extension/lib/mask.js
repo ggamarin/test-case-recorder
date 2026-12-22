@@ -57,7 +57,7 @@
     ['phone', /(?<!\d)(?:\(\d{3}\)|\d{3})[ -]\d{3}-\d{2}-?\d{2}(?!\d)/g],
     ['document', /(?<!\d)\d{2} ?\d{2} \d{6}(?!\d)/g],
     ['inn', /(?<=(?:ИНН|ЕГН|EGN|SSN)\D{0,3})\d[\d-]{8,12}/gi],
-    ['person', new RegExp(`${L}(?:${N} ${N} ${P}|${N} ${P}(?: ${N})?|${N} [А-ЯЁ]\\. ?[А-ЯЁ]\\.|[А-ЯЁ]\\. ?[А-ЯЁ]\\. ?${N})${R}`, 'gu')],
+    ['person', new RegExp(`${L}(?:${N} ${N} ${P}(?: ${LAST})?|${N} ${P}(?: ${N})?|${N} [А-ЯЁ]\\. ?[А-ЯЁ]\\.|[А-ЯЁ]\\. ?[А-ЯЁ]\\. ?${N})${R}`, 'gu')],
     ['person', new RegExp(`${L}(?:${FIRST} ${LAST}|${LAST} ${FIRST})${R}`, 'gu')],
     ['family', new RegExp(`(?<=(?:Клиент|Пользователь|Пациент|Заказчик|Покупатель|Получатель|Сотрудник|Автор|Менеджер|Профиль)[а-я]*[:,]? )${LAST}${R}`, 'gu')],
     ['person', new RegExp(`(?<=(?:Здравствуйте|Привет|Добро пожаловать|Добрый день|Добрый вечер|Доброе утро|Вы вошли как|Hello|Hi|Welcome|Welcome back|Logged in as|Signed in as)[,!:]? )${W}(?: ${W}){0,2}`, 'gu')],
@@ -65,19 +65,54 @@
 
   const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+  // Соседние элементы страницы часто склеены без пробела: «КураторБелов», «Телефон+7 912…»
+  const GLUE = /(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|(?<=\p{L})(?=\+\d)|(?<=\p{Ll})(?=\d)/gu;
+  const knownRules = (cfg) => (cfg.known || []).map(({ value, kind }) => [kind, new RegExp(`${L}${quote(value)}${R}`, 'giu')]);
+
   // Возвращает обезличенный текст, признак находки и самый длинный кусок без личных данных
   function scan(input, cfg = {}) {
-    let s = String(input ?? '');
-    for (const { value, kind } of cfg.known || []) {
-      s = s.replace(new RegExp(`${L}${quote(value)}${R}`, 'giu'), `\u0001${kind}\u0001`);
+    const source = String(input ?? '');
+    const apply = (s, rules) => {
+      let size = 0;
+      for (const [kind, re, ok] of rules) {
+        s = s.replace(re, (m) => {
+          if (ok && !ok(m)) return m;
+          size += m.length;
+          return `\u0001${kind}\u0001`;
+        });
+      }
+      return { s, size };
+    };
+    // Токены и почту ищем до разрезания: заглавные буквы внутри них не означают новое слово
+    const known = knownRules(cfg);
+    const base = apply(source, [...known, ...PATTERNS.slice(0, 2)]).s;
+    const cut = base.replace(GLUE, ' ');
+    let best = apply(base, PATTERNS.slice(2));
+    if (cut !== base) {
+      const other = apply(cut, [...known, ...PATTERNS.slice(2)]);
+      if (other.size > best.size) best = other;
     }
-    for (const [kind, re, ok] of PATTERNS) s = s.replace(re, (m) => (!ok || ok(m) ? `\u0001${kind}\u0001` : m));
+    const { s } = best;
     const hit = s.includes('\u0001');
     return {
       hit,
       text: hit ? s.replace(/\u0001(\w+)\u0001/g, (_, k) => render(k, cfg)) : s,
-      fragment: hit ? s.split(/\u0001\w+\u0001|\n/).map((p) => p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).sort((a, b) => b.length - a.length)[0] : null,
+      fragment: hit ? s.split(/\u0001\w+\u0001|\n/).map((p) => p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+        .filter((p) => source.includes(p)).sort((x, y) => y.length - x.length)[0] || '' : null,
     };
+  }
+
+  // Где именно в тексте личные данные: [начало, конец]. pairs: считать именами и пары слов с заглавной буквы
+  function ranges(text, cfg = {}, pairs = false) {
+    const out = [];
+    const rules = [...knownRules(cfg), ...PATTERNS];
+    const find = (s, list, at = (i) => i) => {
+      for (const [, re, ok] of list) for (const m of s.matchAll(re)) if (m[0] && (!ok || ok(m[0]))) out.push([at(m.index), at(m.index + m[0].length)]);
+    };
+    find(text, pairs ? [...rules, ['person', PAIR]] : rules);
+    const cuts = [...text.matchAll(GLUE)].map((m, i) => m.index + i); // места вставленных пробелов в новой строке
+    if (cuts.length) find(text.replace(GLUE, ' '), rules, (i) => i - cuts.filter((c) => c < i).length);
+    return out;
   }
 
   // ---------- Что вводят в поле ----------
@@ -163,5 +198,5 @@
   const PAIR = new RegExp(`${L}${W}(?: ${W})+${R}`, 'gu');
   const row = (s, cfg) => { const t = scan(s, cfg); return t.hit ? t.text : s.replace(PAIR, render('person', cfg)); };
 
-  globalThis.__tcMask = { row, KINDS, fake, render, scan, fieldKind, url, toKnown };
+  globalThis.__tcMask = { ranges, row, KINDS, fake, render, scan, fieldKind, url, toKnown };
 })();

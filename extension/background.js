@@ -6,6 +6,8 @@ import { loadSettings, maskConfig } from './lib/settings.js';
 import { buildFiles, saveFiles, wantedFormats } from './lib/save.js';
 import { FORMATS } from './lib/export.js';
 import { hideValue, scrubCase } from './lib/scrub.js';
+import { capture } from './lib/shots.js';
+import { deleteShots, putShot, shotKeys } from './lib/db.js';
 
 const M = globalThis.__tcMask;
 
@@ -15,6 +17,7 @@ const EFFECT_MS = 30000;
 
 let rec = null;
 let current = null;
+let options = null; // настройки
 let config = null; // правила обезличивания для страниц
 let queue = Promise.resolve();
 
@@ -26,7 +29,8 @@ function run(fn) {
 
 async function load() {
   // Введённые имена и адреса, которые надо скрывать дальше, держим только в памяти браузера, на диск они не пишутся
-  config ||= maskConfig(await loadSettings(), (await chrome.storage.session.get('known')).known);
+  options ||= await loadSettings();
+  config ||= maskConfig(options, (await chrome.storage.session.get('known')).known);
   if (current) return;
   const s = await chrome.storage.local.get(['rec', 'currentId']);
   rec = s.rec || { ...IDLE };
@@ -56,7 +60,7 @@ async function inject(tabId, frameId) {
   const target = frameId === undefined ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
   try {
     await chrome.scripting.executeScript({ target, func: (c) => { globalThis.__tcConfig = c; }, args: [config], injectImmediately: true });
-    await chrome.scripting.executeScript({ target, files: ['lib/mask.js', 'content.js'], injectImmediately: true });
+    await chrome.scripting.executeScript({ target, files: ['lib/mask.js', 'lib/redact.js', 'content.js'], injectImmediately: true });
     return true;
   } catch {
     return false; // chrome://, магазин расширений, уже закрытый фрейм
@@ -93,6 +97,8 @@ async function startRecording(append = false) {
   }
   badge();
   await save();
+  scheduleShot(tab.id);
+  await dropLostShots();
 }
 
 async function stopRecording() {
@@ -130,7 +136,7 @@ function askWhere(id, reason = '') {
 
 async function saveNow(c, formats, settings) {
   try {
-    await report({ saved: await saveFiles(buildFiles(c, formats), settings) });
+    await report({ saved: await saveFiles(await buildFiles(c, formats, '', settings.place), settings) });
   } catch (e) {
     if (e.code === 'folder') await askWhere(c.id, e.message);
     else await report({ error: e.message });
@@ -152,19 +158,22 @@ async function setPicking(on) {
 
 function openPage(tabId, url, title, action = 'goto') {
   current.steps.push(newStep({ action, url, tab: tabNo(tabId) }));
-  pageOpened(tabId, url, title);
+  pageOpened(tabId, url, title, true);
 }
 
 // «Открылась страница …» как ожидаемый результат последнего шага
-function pageOpened(tabId, url, title = '') {
+// fresh: страница загружена с сервера, а не сменила адрес внутри SPA
+function pageOpened(tabId, url, title = '', fresh = false) {
   current.lastUrl = url;
   title = M.scan(title, config).text;
   const step = lastStep();
   if (!step || Date.now() - step.at > EFFECT_MS) return;
   const tab = tabNo(tabId);
   const old = step.expected.find((c) => c.kind === 'url' && c.auto && c.tab === tab);
-  if (old) Object.assign(old, { url, title });
-  else step.expected.push(newCheck({ kind: 'url', auto: true, url, title, tab }));
+  const check = old || newCheck({ kind: 'url', auto: true, tab });
+  Object.assign(check, { url, title });
+  if (fresh) { check.fresh = true; delete check.timing; }
+  if (!old) step.expected.push(check);
 }
 
 function addStep(raw, tabId) {
@@ -203,6 +212,70 @@ function addAutoChecks(checks, tabId) {
   }
 }
 
+function addTiming(timing, tabId) {
+  const check = current.steps.slice(-3).flatMap((s) => s.expected).findLast((c) => c.fresh && c.tab === tabNo(tabId));
+  if (!check || !options.timing) return;
+  check.timing = {};
+  for (const k of ['load', 'ttfb', 'dom', 'lcp']) if (Number.isFinite(timing[k])) check.timing[k] = timing[k];
+}
+
+// ---------- Скриншоты ----------
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let shotTimer = 0;
+let wanted = null; // какой шаг и какую вкладку снять
+let shooting = Promise.resolve();
+
+// Снимаем результат шага: ждём, пока страница загрузится и ненадолго затихнет
+function scheduleShot(tabId) {
+  const step = lastStep();
+  if (!options.shots || !step || step.action === 'manual') return;
+  clearTimeout(shotTimer);
+  wanted = null;
+  if (step.action === 'pin') return; // подсветка кнопок и табло могут выдать код
+  wanted = { stepId: step.id, tabId };
+  shotTimer = setTimeout(shoot, 350);
+}
+
+function shoot() {
+  clearTimeout(shotTimer);
+  const job = wanted;
+  wanted = null;
+  if (job) shooting = shooting.then(() => takeShot(job)).catch((e) => console.warn('[рекордер] скриншот', e));
+  return shooting;
+}
+
+async function takeShot({ stepId, tabId }) {
+  const needed = () => !wanted && rec.status === 'recording' && lastStep()?.action !== 'pin';
+  for (let i = 0; i < 80; i++) {
+    if (!needed()) return;
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return;
+    if (tab.status === 'complete') break;
+    await sleep(250);
+  }
+  const shot = await capture(tabId, needed);
+  if (!shot) return;
+  await putShot(stepId, shot.blob);
+  await run(async () => {
+    const step = findStep(stepId);
+    if (!step) return deleteShots([stepId]);
+    step.shot = { width: shot.width, height: shot.height, at: Date.now() };
+    await save();
+  });
+}
+
+// Перед остановкой доснимаем последний шаг
+const finishShots = () => (rec?.status === 'recording' ? Promise.race([shoot(), sleep(2500)]) : Promise.resolve());
+
+// Снимки шагов, которых больше нет ни в одном тест-кейсе
+async function dropLostShots() {
+  const all = await chrome.storage.local.get(null);
+  const used = new Set(Object.entries(all).filter(([k]) => k.startsWith('case:')).flatMap(([, c]) => c.steps.filter((s) => s.shot).map((s) => s.id)));
+  const lost = (await shotKeys()).filter((id) => !used.has(id));
+  if (lost.length) await deleteShots(lost);
+}
+
 const recorded = (tabId) => rec.status === 'recording' && rec.tabs.includes(tabId);
 
 async function addKnown(words) {
@@ -216,8 +289,9 @@ async function addKnown(words) {
 function onPageMessage(m, tabId) {
   if (!recorded(tabId)) return;
   if (m.type === 'known') return addKnown(m.words);
-  if (m.type === 'step') addStep(m.step, tabId);
-  else if (m.type === 'checks') addAutoChecks(m.checks, tabId);
+  if (m.type === 'timing') { addTiming(m.timing, tabId); return save(); }
+  if (m.type === 'step') { addStep(m.step, tabId); scheduleShot(tabId); }
+  else if (m.type === 'checks') { addAutoChecks(m.checks, tabId); scheduleShot(tabId); }
   else if (m.type === 'picked') {
     if (m.check && lastStep()) lastStep().expected.push(newCheck({ ...m.check, tab: tabNo(tabId) }));
     return setPicking(false);
@@ -242,10 +316,11 @@ chrome.webNavigation.onCommitted.addListener((d) => run(async () => {
     (q.includes('from_address_bar') && type !== 'reload');
 
   // «Назад» проверяем первым: у такого перехода остаётся тип исходного, например typed или reload
-  if (q.includes('forward_back')) caused ? pageOpened(d.tabId, url) : openPage(d.tabId, url, '', 'history');
+  if (q.includes('forward_back')) caused ? pageOpened(d.tabId, url, '', true) : openPage(d.tabId, url, '', 'history');
   else if (typed && !q.includes('client_redirect')) openPage(d.tabId, url);
   else if (type === 'reload' && !caused) openPage(d.tabId, url, '', 'reload');
-  else pageOpened(d.tabId, url);
+  else pageOpened(d.tabId, url, '', true);
+  scheduleShot(d.tabId);
   await save();
 }));
 
@@ -256,6 +331,7 @@ const onSpa = (d) => run(async () => {
   const path = (u) => (u || '').replace(/\?[^#]*/, '');
   if (path(url) === path(current.lastUrl)) return;
   pageOpened(d.tabId, url);
+  scheduleShot(d.tabId);
   await save();
 });
 chrome.webNavigation.onHistoryStateUpdated.addListener(onSpa);
@@ -324,6 +400,7 @@ const commands = {
   },
   async deleteCase() {
     if (rec.status !== 'idle') return;
+    await deleteShots(current.steps.map((s) => s.id));
     await chrome.storage.local.remove(`case:${current.id}`);
     const all = await chrome.storage.local.get(null);
     current = Object.entries(all).filter(([k]) => k.startsWith('case:')).map(([, v]) => v)
@@ -341,7 +418,23 @@ const commands = {
   },
   async hideStep({ id }) {
     const step = findStep(id);
-    if (step?.action === 'fill' && !step.secret && !step.mask) { hideValue(current, step, config); await save(); }
+    if (step?.action === 'fill' && !step.secret && !step.mask) {
+      const { value } = step;
+      hideValue(current, step, config);
+      if (value.trim().length >= 3) await addKnown([{ value: value.trim(), kind: 'text' }]);
+      await save();
+    }
+  },
+  openShot: ({ id }) => chrome.windows.create({ url: `shot.html?${new URLSearchParams({ case: current.id, step: id })}`, type: 'popup', width: 1100, height: 820 }),
+  // Снимок закрасили вручную (size) или удалили
+  async setShot({ caseId, id, size }) {
+    const key = `case:${caseId}`;
+    const c = caseId === current.id ? current : (await chrome.storage.local.get(key))[key];
+    const step = c?.steps.find((s) => s.id === id);
+    if (!step) return;
+    if (size) step.shot = { ...size, at: Date.now() };
+    else { delete step.shot; await deleteShots([id]); }
+    await chrome.storage.local.set({ [key]: c });
   },
   async insertStep({ index, step }) {
     current.steps.splice(index, 0, step || newStep({ action: 'manual', manual: true }));
@@ -377,17 +470,17 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.cmd) {
     // Управлять записью может только наша панель, но не скрипт на странице
     if (!sender.url?.startsWith(chrome.runtime.getURL('')) || !Object.hasOwn(commands, m.cmd)) return;
-    run(() => commands[m.cmd](m)).then(() => reply({ ok: true }), (e) => reply({ error: e.message }));
+    (m.cmd === 'stop' ? finishShots() : Promise.resolve()).then(() => run(() => commands[m.cmd](m))).then(() => reply({ ok: true }), (e) => reply({ error: e.message }));
     return true;
   }
   if (sender.tab) run(() => onPageMessage(m, sender.tab.id)).catch(() => {});
 });
 
-chrome.commands.onCommand.addListener((name) => run(async () => {
+chrome.commands.onCommand.addListener((name) => (name === 'toggle-recording' ? finishShots() : Promise.resolve()).then(() => run(async () => {
   if (name === 'toggle-recording') await (rec.status === 'idle' ? startRecording() : stopRecording());
   if (name === 'toggle-pause') await (rec.status === 'paused' ? resumeRecording() : pauseRecording());
   if (name === 'pick-check') await setPicking(!rec.picking);
-}));
+})));
 
 // ---------- Открытие панели ----------
 
@@ -422,7 +515,8 @@ async function scrubOldCases() {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
   run(async () => {
-    config = maskConfig(await loadSettings(), config.known);
+    options = await loadSettings();
+    config = maskConfig(options, config.known);
     if (rec.status !== 'idle') await tell({ type: 'config', config });
   });
 });

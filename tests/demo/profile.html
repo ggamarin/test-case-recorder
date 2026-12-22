@@ -13,8 +13,16 @@
 <div id="pad"><b>Введите ПИН</b><br></div><output id="dots"></output>
 <table><tr><td>Орлова Мария Петровна</td><td><button class="del">Удалить</button></td></tr><tr><td>Белов Пётр Ильич</td><td><button class="del">Удалить</button></td></tr></table>
 <p id="who"></p>
+<div id="split">Менеджер <b>Орлова</b> <i>Мария</i> Петровна</div>
+<div id="glued"><span>Куратор</span><span id="name">Белов Пётр Ильич</span></div>
+<div id="labelled"><span>ФИО</span><span id="odd">Ким Ли</span></div>
+<table id="clients"><tr><th>Клиент (ФИО)</th><th>Сумма</th></tr><tr><td id="cell">ким ли</td><td id="sum">1 200 ₽</td></tr></table>
+<iframe id="same" srcdoc="<p>Почта: agafya@mail.ru</p>" width="260" height="60"></iframe>
+<img id="avatar" class="avatar" width="40" height="40" alt="" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='red'/></svg>">
+<div id="shadow"></div>
 <script>
 const $ = (s) => document.querySelector(s);
+$('#shadow').attachShadow({ mode: 'closed' }).innerHTML = '<span>+7 912 345-67-89</span>';
 for (let i = 1; i <= 10; i++) { const b = document.createElement('button'); b.textContent = i % 10; b.onclick = () => $('#dots').textContent += '•'; $('#pad').append(b); }
 $('#f').onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target);
   $('#msg').textContent = `Спасибо, ${d.get('first')}! Письмо отправлено на ${d.get('mail')}`;
