@@ -16,30 +16,38 @@ export function defaultName(c) {
 const isDocument = (id) => FORMATS[id].type === 'case';
 const stampOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
 
+const folderName = (f, stamp = '') => `${f.base.replace(/Test$/, '')} Page Object ${stamp}`.trim();
+
 // Что получится на выходе. RTF хранит скриншоты внутри, остальным форматам нужна папка рядом.
 // Когда место спрашивает система, всё кладём в один архив, иначе окно выскочит на каждый снимок.
 export function plan(c, formats, name, place) {
   const base = (id) => FORMATS[id].fileName?.(c) || cleanName(name || '') || defaultName(c);
   const list = formats.map((id) => ({ id, base: base(id), ext: FORMATS[id].ext }));
   const loose = c.steps.some((s) => s.shot) && formats.some((id) => isDocument(id) && !FORMATS[id].embeds);
-  if (loose && place === 'ask') return { list, loose, files: [`${base(formats[0])}.zip`] };
-  return { list, loose, files: [...list.map((f) => `${f.base}.${f.ext}`), ...(loose ? ['папка со скриншотами'] : [])] };
+  const zipped = place === 'ask' && (loose || formats.some((id) => FORMATS[id].files));
+  if (zipped) return { list, loose, zipped, files: [`${base(formats[0])}.zip`] };
+  return { list, loose, zipped, files: [...list.map((f) => (FORMATS[f.id].files ? `папка «${folderName(f)}»` : `${f.base}.${f.ext}`)), ...(loose ? ['папка со скриншотами'] : [])] };
 }
 
-export async function buildFiles(c, formats, name, place) {
-  const { list, loose } = plan(c, formats, name, place);
+export async function buildFiles(c, formats, name, place, options) {
+  const { list, loose, zipped } = plan(c, formats, name, place);
   const shots = {};
-  const folder = `${list[0].base} скриншоты ${stampOf(new Date())}`;
+  const stamp = stampOf(new Date());
+  const folder = `${list[0].base} скриншоты ${stamp}`;
   if (formats.some(isDocument)) {
     for (const [i, s] of c.steps.entries()) {
       const blob = s.shot && await getShot(s.id);
       if (blob) shots[s.id] = { ...s.shot, bytes: new Uint8Array(await blob.arrayBuffer()), path: `${folder}/шаг-${two(i + 1)}.jpg` };
     }
   }
-  const files = list.map((f) => ({ ...f, name: `${f.base}.${f.ext}`, mime: FORMATS[f.id].mime, bytes: encode(FORMATS[f.id].build(c, shots)) }));
-  if (!loose) return files;
-  const images = Object.values(shots).map((s) => ({ name: s.path, mime: 'image/jpeg', bytes: s.bytes, extra: true }));
-  if (place !== 'ask') return [...files, ...images];
+  const files = list.flatMap((f) => {
+    const { mime, build, files: many } = FORMATS[f.id];
+    if (!many) return [{ ...f, name: `${f.base}.${f.ext}`, mime, bytes: encode(build(c, shots, options)) }];
+    // Имена классов менять нельзя, поэтому у каждого сохранения своя папка: браузер не допишет к файлу « (1)»
+    return many(c, options).map((x, i) => ({ name: `${folderName(f, stamp)}/${x.name}`, mime, bytes: encode(x.text), extra: i > 0 }));
+  });
+  const images = loose ? Object.values(shots).map((s) => ({ name: s.path, mime: 'image/jpeg', bytes: s.bytes, extra: true })) : [];
+  if (!zipped) return [...files, ...images];
   return [{ base: list[0].base, ext: 'zip', name: `${list[0].base}.zip`, mime: 'application/zip', bytes: zip([...files, ...images]) }];
 }
 
@@ -99,9 +107,10 @@ async function write(folder, name, bytes) {
 }
 
 async function viaFolder(file, folder) {
-  if (file.extra) {
+  if (file.name.includes('/')) {
     const [dir, name] = file.name.split('/');
-    return write(await folder.getDirectoryHandle(dir, { create: true }), name, file.bytes);
+    await write(await folder.getDirectoryHandle(dir, { create: true }), name, file.bytes);
+    return { path: `${folder.name}/${file.name}` };
   }
   for (let i = 0; ; i++) {
     const name = i ? `${file.base} (${i}).${file.ext}` : file.name;

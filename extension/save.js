@@ -42,7 +42,7 @@ $('form').onsubmit = async (e) => {
   try {
     const where = place();
     if (where.place === 'folder') await (await loadFolder())?.requestPermission({ mode: 'readwrite' });
-    const saved = await saveFiles(await buildFiles(...chosen()), where);
+    const saved = await saveFiles(await buildFiles(...chosen(), settings), where);
     await chrome.storage.session.set({ lastSave: { at: Date.now(), saved } });
     window.close();
   } catch (err) {

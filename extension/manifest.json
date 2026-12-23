@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Рекордер тест-кейсов",
   "description": "Записывает действия в браузере и собирает из них тест-кейс без личных данных. Сохраняет в TXT, RTF, Markdown, CSV, JSON и автотесты.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "minimum_chrome_version": "123",
   "permissions": [
     "storage",

@@ -2,6 +2,7 @@ export const DEFAULTS = {
   purpose: 'case', // case: только тест-кейс, auto: тест-кейс и автотест
   caseFormat: 'txt',
   autoFormat: 'selenide',
+  allure: false, // @Step у методов Page Object
   place: 'downloads', // downloads: папка внутри «Загрузок», folder: любая папка, ask: системное окно
   subfolder: 'Тест-кейсы',
   folderName: '',

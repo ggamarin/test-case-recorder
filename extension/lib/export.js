@@ -1,5 +1,6 @@
 import { stepText, checkText, timingText, caseTitle, secretNamer, personal } from './format.js';
 import { toSelenium, toSelenide, javaClassName } from './java.js';
+import { toSelenidePages, toSeleniumPages, joinFiles } from './pages.js';
 
 // shots: { [id шага]: { bytes, width, height, path } }. Есть только при сохранении в файл.
 const rows = (c, shots = {}) => c.steps.map((s, i) => ({
@@ -232,6 +233,11 @@ export function toPlaywright(c) {
   ].join('\n');
 }
 
+// files вместо одного файла даёт несколько: [{ name, text }], первый из них главный. Они лягут в отдельную папку.
+const pages = (label, files) => ({
+  type: 'auto', label, ext: 'java', mime: 'text/x-java-source', fileName: javaClassName, files, build: (c, shots, options) => joinFiles(files(c, options)),
+});
+
 export const FORMATS = {
   txt: { type: 'case', label: 'TXT', ext: 'txt', mime: 'text/plain', build: toText },
   rtf: { type: 'case', label: 'RTF (Word)', ext: 'rtf', mime: 'application/rtf', embeds: true, build: toRtf },
@@ -240,6 +246,8 @@ export const FORMATS = {
   json: { type: 'case', label: 'JSON', ext: 'json', mime: 'application/json', build: toJson },
   selenide: { type: 'auto', label: 'Selenide (Java)', ext: 'java', mime: 'text/x-java-source', build: toSelenide, fileName: javaClassName },
   selenium: { type: 'auto', label: 'Selenium (Java)', ext: 'java', mime: 'text/x-java-source', build: toSelenium, fileName: javaClassName },
+  selenidePages: pages('Selenide + Page Object (Java)', toSelenidePages),
+  seleniumPages: pages('Selenium + Page Object (Java)', toSeleniumPages),
   // С типом text/plain Chrome переименует .spec.ts в .spec.txt
   playwright: { type: 'auto', label: 'Playwright (TypeScript)', ext: 'spec.ts', mime: 'application/octet-stream', build: toPlaywright },
 };

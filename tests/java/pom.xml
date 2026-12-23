@@ -4,5 +4,6 @@
 <dependencies>
 <dependency><groupId>com.codeborne</groupId><artifactId>selenide</artifactId><version>7.19.4</version><scope>test</scope></dependency>
 <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.13.4</version><scope>test</scope></dependency>
+<dependency><groupId>io.qameta.allure</groupId><artifactId>allure-java-commons</artifactId><version>2.29.1</version><scope>test</scope></dependency>
 </dependencies>
 <build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version></plugin></plugins></build></project>

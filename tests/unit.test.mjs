@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { pageOf, toSelenidePages, toSeleniumPages } from '../extension/lib/pages.js';
 import { LEAK, KEEP, URLS, URLKEEP, MEN, WOMEN, SURNAMES } from './corpus.mjs';
 import assert from 'node:assert/strict';
 import { newCase, newStep, newCheck } from '../extension/lib/model.js';
@@ -6,7 +7,7 @@ import { stepText, keyLabel } from '../extension/lib/format.js';
 import { scrubCase } from '../extension/lib/scrub.js';
 import { toSelenium, toSelenide, javaClassName } from '../extension/lib/java.js';
 import { zip } from '../extension/lib/zip.js';
-import { plan } from '../extension/lib/save.js';
+import { buildFiles, plan } from '../extension/lib/save.js';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -264,4 +265,70 @@ test('страница не может подвесить поиск длинн�
     M.scan(part.repeat(20000 / part.length), { known: [{ value: 'Мышкина', kind: 'family' }] });
     assert.ok(performance.now() - start < 1500, `${JSON.stringify(part)}: ${Math.round(performance.now() - start)} мс`);
   }
+});
+
+const el = (name, css, extra) => ({ kind: 'button', type: 'button', name, context: '', field: '', locator: { by: 'css', value: css }, css, xpath: '', shadow: null, frame: [], ...extra });
+const opened = (url, tab = 1) => newCheck({ kind: 'url', url, tab });
+const caseOf = (...steps) => ({ ...newCase(), title: 'Вход', steps: steps.map((s) => newStep(s)) });
+const byName = (files) => Object.fromEntries(files.map((f) => [f.name, f.text]));
+
+test('Page Object: имена страниц из адресов', () => {
+  for (const [url, name] of [['https://a.ru/', 'MainPage'], ['https://a.ru/index.html', 'MainPage'], ['https://a.ru/shop.html?x=1', 'ShopPage'], ['https://a.ru/users/42/edit', 'UsersEditPage'], ['https://a.ru/77', 'ItemPage'],
+    ['https://a.ru/#/cart/items?x=1', 'CartItemsPage'], ['https://a.ru/%D0%BA%D0%BE%D1%80%D0%B7%D0%B8%D0%BD%D0%B0', 'KorzinaPage'], ['https://a.ru/loginPage', 'LoginPage'], ['https://a.ru/3d-models', 'Page3dModelsPage'], ['about:blank', 'BlankPage'], ['', 'StartPage']]) assert.equal(pageOf(url).name, name, url);
+  assert.equal(pageOf('https://a.ru/users/1/edit').key, pageOf('https://a.ru/users/2/edit?tab=a').key);
+  assert.notEqual(pageOf('https://a.ru/login').key, pageOf('https://b.ru/login').key);
+});
+
+test('Page Object: одна страница на адрес, одинаковые действия — один метод', () => {
+  const save = el('Save', '#save');
+  const files = byName(toSelenidePages(caseOf(
+    { action: 'goto', url: 'https://a.ru/users/1', expected: [opened('https://a.ru/users/1')] }, { action: 'click', target: save },
+    { action: 'goto', url: 'https://a.ru/users/2', expected: [opened('https://a.ru/users/2')] }, { action: 'click', target: save },
+    { action: 'click', target: el('Save', '#other-1') },
+    { action: 'goto', url: 'https://b.ru/Users', expected: [opened('https://b.ru/Users')] })));
+  assert.deepEqual(Object.keys(files), ['VkhodTest.java', 'UsersPage.java', 'UsersPage2.java'], 'имена не совпадают и без учёта регистра');
+  const page = files['UsersPage.java'];
+  assert.equal(page.split('UsersPage clickSave()').length, 2);
+  assert.ok(page.includes('UsersPage clickSave2()') && page.includes('saveButton2 = $("#other-1")'));
+  assert.ok(page.includes('openPage(String url)') && page.includes('shouldBeOpened(String url)'));
+  assert.ok(files['VkhodTest.java'].includes('usersPage.openPage("https://a.ru/users/2");'));
+  assert.ok(!/\$\(|\$x\(/.test(files['VkhodTest.java']), 'в тесте нет локаторов');
+});
+
+test('Page Object: метод сам заходит во фрейм и выходит, даже если клавишу нажали вне поля', () => {
+  const c = caseOf({ action: 'goto', url: 'https://a.ru/' }, { action: 'press', value: 'Escape', target: el('Окно', '#w', { kind: 'element', frame: ['#pay'] }) });
+  for (const [build, enter, leave] of [[toSelenidePages, 'switchTo().frame($("#pay"));', 'switchTo().defaultContent();'], [toSeleniumPages, 'frameToBeAvailableAndSwitchToIt', 'driver.switchTo().defaultContent();']]) {
+    const page = byName(build(c))['MainPage.java'];
+    const body = page.slice(page.indexOf('pressEscape()'));
+    assert.ok(body.indexOf(enter) > 0 && body.indexOf(enter) < body.indexOf('Keys.ESCAPE') && body.indexOf('Keys.ESCAPE') < body.indexOf(leave));
+  }
+});
+
+test('Page Object: пароль, личные данные и токен адреса не передаются в @Step', () => {
+  const field = (name, extra) => el(name, `[name=${name}]`, { kind: 'field', type: 'text', field: name, ...extra });
+  const c = caseOf({ action: 'goto', url: 'https://a.ru/?token=***' }, { action: 'fill', value: '', secret: true, target: field('password') },
+    { action: 'fill', value: 'user@example.com', mask: 'email', target: field('email') }, { action: 'fill', value: 'кофе', target: field('search') });
+  for (const build of [toSelenidePages, toSeleniumPages]) {
+    const page = byName(build(c, { allure: true }))['MainPage.java'];
+    for (const m of ['openPage(', 'enterPassword(', 'enterEmail(']) assert.match(page, new RegExp(`(?<!@Step[^\\n]*\\n)    public MainPage ${m.slice(0, -1)}\\(String \\w+\\) \\{\\n        Allure\\.step\\("[^"{]*\\[скрыто\\][^"{]*", `), m);
+    assert.ok(page.includes('@Step("Ввести «{value}» в поле «search»")'));
+    assert.ok(!byName(build(c))['MainPage.java'].includes('llure'), 'без настройки Allure нет');
+  }
+});
+
+test('Selenide: тест с вкладками закрывает за собой браузер', () => {
+  const click = { action: 'click', target: el('Справка', '#help'), expected: [opened('https://a.ru/help', 2)] };
+  const first = { action: 'goto', url: 'https://a.ru/' };
+  for (const text of [toSelenide(caseOf(first, click)), toSelenidePages(caseOf(first, click))[0].text]) assert.ok(text.includes('closeWebDriver();') && text.includes('AfterEach;'));
+  assert.ok(!toSelenide(caseOf(first)).includes('closeWebDriver'));
+});
+
+test('Page Object сохраняется папкой, а через системное окно архивом', async () => {
+  const c = caseOf({ action: 'goto', url: 'https://a.ru/', expected: [opened('https://a.ru/')] });
+  assert.deepEqual(plan(c, ['txt', 'selenidePages'], '', 'downloads').files, ['Вход.txt', 'папка «Vkhod Page Object»']);
+  assert.deepEqual(plan(c, ['selenidePages'], '', 'ask').files, ['VkhodTest.zip']);
+  const files = await buildFiles(c, ['txt', 'selenidePages'], '', 'downloads', {});
+  assert.deepEqual(files.map((f) => f.name.replace(/ \d{4}-.*\//, '/')), ['Вход.txt', 'Vkhod Page Object/VkhodTest.java', 'Vkhod Page Object/MainPage.java']);
+  assert.deepEqual(files.map((f) => !!f.extra), [false, false, true]);
+  assert.equal((await buildFiles(c, ['txt', 'selenidePages'], '', 'ask', {})).length, 1);
 });

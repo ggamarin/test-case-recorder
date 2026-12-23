@@ -269,7 +269,7 @@ $('title').oninput = (e) => send('patchCase', { patch: { title: e.target.value }
 $('preconditions').oninput = (e) => { fit(e.target); send('patchCase', { patch: { preconditions: e.target.value } }); };
 $('priority').onchange = (e) => send('patchCase', { patch: { priority: e.target.value } });
 $('addStep').onclick = () => { focusNew = true; send('insertStep', { index: state.current?.steps.length || 0 }); };
-$('copy').onclick = () => copy(FORMATS[$('format').value].build(state.current), 'Тест-кейс скопирован');
+$('copy').onclick = () => copy(FORMATS[$('format').value].build(state.current, {}, state.settings), 'Тест-кейс скопирован');
 $('save').onclick = () => send('save', { format: $('format').value });
 window.addEventListener('resize', () => document.querySelectorAll('textarea').forEach(fit));
 chrome.storage.onChanged.addListener((changes, area) => {

@@ -1,5 +1,6 @@
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { bindPlace, fillFormats } from './lib/place.js';
+import { FORMATS } from './lib/export.js';
 
 const $ = (id) => document.getElementById(id);
 const settings = await loadSettings();
@@ -15,7 +16,7 @@ const save = (patch) => {
 
 fillFormats($('caseFormat'), 'case', settings.caseFormat);
 fillFormats($('autoFormat'), 'auto', settings.autoFormat);
-for (const id of ['caseFormat', 'autoFormat']) $(id).onchange = () => save({ [id]: $(id).value });
+for (const id of ['caseFormat', 'autoFormat']) $(id).onchange = () => { save({ [id]: $(id).value }); showAuto(); };
 
 for (const name of ['purpose', 'maskStyle']) {
   for (const radio of document.getElementsByName(name)) {
@@ -23,10 +24,14 @@ for (const name of ['purpose', 'maskStyle']) {
     radio.addEventListener('change', () => { save({ [name]: radio.value }); showAuto(); });
   }
 }
-const showAuto = () => { $('autoRow').hidden = document.querySelector('[name="purpose"]:checked').value !== 'auto'; };
+function showAuto() {
+  const auto = document.querySelector('[name="purpose"]:checked').value === 'auto';
+  $('autoRow').hidden = !auto;
+  $('allureRow').hidden = !auto || !FORMATS[$('autoFormat').value].files;
+}
 showAuto();
 
-for (const id of ['askAfterStop', 'strict', 'shots', 'timing']) {
+for (const id of ['askAfterStop', 'strict', 'shots', 'timing', 'allure']) {
   $(id).checked = settings[id];
   $(id).onchange = () => save({ [id]: $(id).checked });
 }

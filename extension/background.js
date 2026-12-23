@@ -160,7 +160,7 @@ function askWhere(id, reason = '') {
 
 async function saveNow(c, formats, settings) {
   try {
-    await report({ saved: await saveFiles(await buildFiles(c, formats, '', settings.place), settings) });
+    await report({ saved: await saveFiles(await buildFiles(c, formats, '', settings.place, settings), settings) });
   } catch (e) {
     if (e.code === 'folder') await askWhere(c.id, e.message);
     else await report({ error: e.message });

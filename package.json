@@ -1,13 +1,13 @@
 {
   "name": "test-case-recorder",
   "description": "Браузерное расширение: записывает действия и собирает из них тест-кейс и автотест без личных данных",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/unit.test.mjs && node tests/e2e.mjs && node tests/privacy.mjs && node tests/leaks.mjs && node tests/shots.mjs",
+    "test": "node --test tests/unit.test.mjs && node tests/e2e.mjs && node tests/privacy.mjs && node tests/leaks.mjs && node tests/pages.mjs && node tests/shots.mjs",
     "test:java": "node tests/java.mjs"
   },
   "devDependencies": { "@playwright/test": "^1.60.0", "playwright": "^1.60.0" }
