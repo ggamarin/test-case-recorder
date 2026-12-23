@@ -44,12 +44,16 @@ const compile = { ...run, selenidepages: toSelenidePages, seleniumallure: allure
 for (const [pkg, build] of Object.entries(compile)) await put(`edge${pkg}`, build(edge));
 
 const server = await serveDemo(4173);
-const code = await new Promise((r) => spawn('mvn', ['-q', '-B', 'test', `-Dtest=${Object.keys(run).map((p) => `${p}/*Test`)}`,
+const mvn = (cwd, env, extra) => new Promise((r) => spawn('mvn', ['-q', '-B', 'test', ...extra,
   '-Dselenide.headless=true', `-Dchromeoptions.args=--no-sandbox`,
   ...(CHROME ? [`-Dselenide.browserBinary=${CHROME}`] : []),
-  ...(CHROMEDRIVER ? [`-Dwebdriver.chrome.driver=${CHROMEDRIVER}`] : [])], {
-  cwd: project, stdio: 'inherit', env: { ...process.env, TEST_PASSWORD: 'wrong', TEST_PASSWORD_2: 'super-secret-1' },
-}).on('exit', r));
+  ...(CHROMEDRIVER ? [`-Dwebdriver.chrome.driver=${CHROMEDRIVER}`] : [])], { cwd, stdio: 'inherit', env: { ...process.env, ...env } }).on('exit', r));
+// Проект из examples проверяем тут же: памятка на него ссылается
+const codes = await Promise.all([
+  mvn(project, { TEST_PASSWORD: 'wrong', TEST_PASSWORD_2: 'super-secret-1' }, [`-Dtest=${Object.keys(run).map((p) => `${p}/*Test`)}`]),
+  mvn(`${root}examples/project`, { TEST_PASSWORD: 'super-secret-1' }, []),
+]);
+const code = codes.find(Boolean) || 0;
 server.close();
-if (code === 0) console.log('Selenium и Selenide, обычные и с Page Object: все автотесты прошли');
+if (code === 0) console.log('Selenium и Selenide, обычные и с Page Object: все автотесты прошли. Проект из examples тоже');
 process.exit(code);

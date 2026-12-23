@@ -8,7 +8,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/unit.test.mjs && node tests/e2e.mjs && node tests/privacy.mjs && node tests/leaks.mjs && node tests/pages.mjs && node tests/shots.mjs",
-    "test:java": "node tests/java.mjs"
+    "test:java": "node tests/java.mjs",
+    "demo": "node scripts/demo.mjs",
+    "examples": "node scripts/examples.mjs"
   },
   "devDependencies": { "@playwright/test": "^1.60.0", "playwright": "^1.60.0" }
 }
