@@ -21,5 +21,6 @@ m.browser_specific_settings = {
 };
 await writeFile(`${dist}/firefox/manifest.json`, JSON.stringify(m, null, 2));
 
+for (const b of ['chrome', 'firefox']) await cp(`${root}LICENSE`, `${dist}/${b}/LICENSE`);
 for (const b of ['chrome', 'firefox']) execFileSync('zip', ['-qr', `../test-case-recorder-${b}.zip`, '.'], { cwd: `${dist}/${b}` });
 console.log('Готово: dist/');
